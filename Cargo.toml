@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = [
+    "cindra",
+    "cindra-cli",
+    "cindra-compiler",
+    "cindra-ir",
+    "cindra-macros",
+    "cindra-runtime",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+authors = ["BersisSe"]
+license = "MPL-2.0"
+homepage = "https://cindra.ferrolite.org"
+repository = "https://github.com/BersisSe/cindra"
+
+[workspace.dependencies]
+cindra-compiler = { path = "./cindra-compiler" }
+cindra-ir = { path = "./cindra-ir" }
+cindra-macros = { path = "./cindra-macros" }
+cindra-runtime = { path = "./cindra-runtime" }
+[profile.dev.package."*"]
+opt-level = 2
+
+

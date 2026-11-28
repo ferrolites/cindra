@@ -1,0 +1,31 @@
+[package]
+name = "cindra-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "CPU-first native GUI runtime for Cindra"
+readme = "../README.md"
+keywords = ["gui", "ui", "desktop", "rendering", "cindra"]
+categories = ["gui", "rendering"]
+
+[lib]
+name = "cindra_runtime"
+path = "src/lib.rs"
+
+[[example]]
+name = "demo"
+test = true
+
+[dependencies]
+cindra-ir = { workspace = true }
+winit = "0.30.13"
+softbuffer = "0.4.8"
+vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "u8_pipeline"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+parley = "0.13.0"
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

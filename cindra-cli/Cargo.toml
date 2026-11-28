@@ -1,0 +1,19 @@
+[package]
+name = "cindra-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license = "GPL-3.0-only"
+homepage.workspace = true
+repository.workspace = true
+description = "The cindra developer command-line tool"
+
+[[bin]]
+name = "cindra"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+cindra-compiler = { workspace = true }
+cindra-ir = { workspace = true }

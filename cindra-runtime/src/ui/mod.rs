@@ -1,0 +1,247 @@
+//! A small retained UI: node arena + Taffy layout + hit-testing + damage.
+//!
+//! [`UiCore`] holds only generic state. Application behaviour stays in the app:
+//! each node carries an opaque `payload`, and [`UiCore::release`] returns the
+//! clicked node so the app can map it to an action.
+
+mod arena;
+mod damage;
+mod geometry;
+mod input;
+mod layout;
+mod paint;
+
+use taffy::prelude::*;
+
+use arena::Arena;
+pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
+pub use damage::{DAMAGE_PAD, Damage};
+pub use geometry::IRect;
+pub use paint::{BAND_H, Painter, band_range};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeId(pub(crate) u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeKey(pub u64);
+
+/// UI primitives. Only boxes are drawn so far; text and scrolling come later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NodeKind {
+    Box,
+    Text,
+    TextInput,
+    Scroll,
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Stats {
+    pub layouts: u64,
+    pub paints: u64,
+    pub bands: u64,
+    pub damaged_px: u64,
+    /// Render + blit time of the last paint (excludes present).
+    pub last_paint_ms: f64,
+    pub last_present_ms: f64,
+}
+
+/// The retained UI tree plus its layout, input and damage state.
+pub struct UiCore {
+    arena: Arena,
+    root: NodeId,
+    size: (u32, u32),
+    layout_dirty: bool,
+    pub damage: Damage,
+    hover: Option<NodeId>,
+    active: Option<NodeId>,
+    cursor: Option<(i32, i32)>,
+    pub stats: Stats,
+}
+
+impl UiCore {
+    /// Create a UI whose root fills a window of `size` pixels.
+    pub fn new(mut root: NodeSpec, size: (u32, u32)) -> Self {
+        root.style.size = window_size(size.0, size.1);
+        let mut arena = Arena::new();
+        let root = arena.add(None, root);
+        Self {
+            arena,
+            root,
+            size,
+            layout_dirty: true,
+            damage: Damage::default(),
+            hover: None,
+            active: None,
+            cursor: None,
+            stats: Stats::default(),
+        }
+    }
+
+    pub fn root(&self) -> NodeId {
+        self.root
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    pub fn node(&self, id: NodeId) -> &Node {
+        self.arena.node(id)
+    }
+
+    pub fn hover(&self) -> Option<NodeId> {
+        self.hover
+    }
+
+    pub fn active(&self) -> Option<NodeId> {
+        self.active
+    }
+
+    /// Anything that needs a redraw?
+    pub fn is_dirty(&self) -> bool {
+        self.layout_dirty || !self.damage.is_empty()
+    }
+
+    /// Append a new node as the last child of `parent`.
+    pub fn add(&mut self, parent: NodeId, spec: NodeSpec) -> NodeId {
+        self.layout_dirty = true;
+        self.arena.add(Some(parent), spec)
+    }
+
+    /// Remove a leaf node. The id may be reused by a later [`UiCore::add`].
+    ///
+    /// # Panics
+    /// If `id` is the root or still has children.
+    pub fn remove(&mut self, id: NodeId) {
+        assert!(id != self.root, "cannot remove the root");
+        self.forget(id);
+        let rect = self.arena.remove(id);
+        self.damage.add(rect);
+        self.layout_dirty = true;
+    }
+
+    /// Change how a node is painted. Damages only that node.
+    pub fn set_paint(&mut self, id: NodeId, paint: PaintStyle) {
+        let n = self.arena.node_mut(id);
+        if n.paint != paint {
+            n.paint = paint;
+            let rect = n.abs_rect;
+            self.damage.add(rect);
+        }
+    }
+
+    /// Show or hide a node and its subtree. Hidden nodes are kept, but take no
+    /// layout space and are neither painted nor hit-tested.
+    pub fn set_visible(&mut self, id: NodeId, visible: bool) {
+        if self.arena.node(id).visible == visible {
+            return;
+        }
+        if !visible {
+            self.forget_subtree(id);
+        }
+        self.arena.set_visible(id, visible);
+        // A node that keeps its rect still needs repainting.
+        let rect = self.arena.node(id).abs_rect;
+        self.damage.add(rect);
+        self.layout_dirty = true;
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        self.size = (w, h);
+        let t = self.arena.node(self.root).taffy;
+        let mut style = self.arena.taffy.style(t).expect("root style").clone();
+        style.size = window_size(w, h);
+        self.arena.taffy.set_style(t, style).expect("set_style");
+        self.layout_dirty = true;
+    }
+}
+
+fn window_size(w: u32, h: u32) -> Size<Dimension> {
+    Size {
+        width: length(w as f32),
+        height: length(h as f32),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn button() -> NodeSpec {
+        NodeSpec {
+            style: Style {
+                size: window_size(20, 20),
+                flex_shrink: 0.0,
+                ..Default::default()
+            },
+            interactive: true,
+            ..Default::default()
+        }
+    }
+
+    /// Root row with two 20x20 buttons side by side.
+    fn two_buttons() -> (UiCore, NodeId, NodeId) {
+        let mut ui = UiCore::new(NodeSpec::default(), (100, 100));
+        let a = ui.add(ui.root(), button());
+        let b = ui.add(ui.root(), button());
+        ui.run_layout();
+        ui.damage.take(ui.size());
+        (ui, a, b)
+    }
+
+    #[test]
+    fn click_needs_press_and_release_on_same_node() {
+        let (mut ui, a, _) = two_buttons();
+        ui.cursor_moved(5, 5);
+        ui.press();
+        assert_eq!(ui.release(), Some(a));
+
+        ui.press();
+        ui.cursor_moved(25, 5);
+        assert_eq!(ui.release(), None);
+    }
+
+    #[test]
+    fn hidden_node_leaves_layout_and_hit_test_then_returns() {
+        let (mut ui, a, b) = two_buttons();
+        let (ra, rb) = (ui.node(a).abs_rect, ui.node(b).abs_rect);
+        ui.cursor_moved(5, 5);
+        assert_eq!(ui.hover(), Some(a));
+
+        ui.set_visible(a, false);
+        assert_eq!(ui.hover(), None);
+        ui.run_layout();
+        assert!(ui.node(a).abs_rect.is_empty());
+        assert_eq!(ui.node(b).abs_rect, ra, "sibling takes the space");
+        assert_eq!(ui.hover(), Some(b), "pointer is now over the sibling");
+        assert!(ui.damage.take(ui.size()).unwrap().intersects(&rb));
+
+        ui.set_visible(a, true);
+        ui.run_layout();
+        assert_eq!(ui.node(a).abs_rect, ra);
+        assert_eq!(ui.node(b).abs_rect, rb);
+    }
+
+    #[test]
+    fn removing_the_hovered_node_clears_state() {
+        let (mut ui, a, _) = two_buttons();
+        ui.cursor_moved(5, 5);
+        ui.press();
+        ui.remove(a);
+        assert_eq!(ui.active(), None);
+        assert_eq!(ui.release(), None);
+        assert!(ui.is_dirty());
+    }
+
+    #[test]
+    fn set_paint_damages_only_on_change() {
+        let (mut ui, a, _) = two_buttons();
+        let same = ui.node(a).paint;
+        ui.set_paint(a, same);
+        assert!(ui.damage.is_empty());
+        ui.set_paint(a, PaintStyle::flat([1, 2, 3], 0.0));
+        let window = IRect::new(0, 0, 100, 100);
+        let expected = ui.node(a).abs_rect.expand(DAMAGE_PAD).clip(&window);
+        assert_eq!(ui.damage.take(ui.size()), expected);
+    }
+}
