@@ -20,7 +20,11 @@ pub use geometry::IRect;
 pub use paint::{BAND_H, Painter, band_range};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct NodeId(pub(crate) u32);
+pub struct NodeId {
+    index: u32,
+    /// Bumped each time a slot is freed, so old ids stop matching.
+    generation: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeKey(pub u64);
@@ -85,6 +89,14 @@ impl UiCore {
         self.size
     }
 
+    /// `None` if the node has been removed. Use this when that is expected.
+    pub fn get(&self, id: NodeId) -> Option<&Node> {
+        self.arena.get(id)
+    }
+
+    /// # Panics
+    /// If `id` is stale. This also applies to every method that changes a node.
+    #[track_caller]
     pub fn node(&self, id: NodeId) -> &Node {
         self.arena.node(id)
     }
@@ -108,10 +120,10 @@ impl UiCore {
         self.arena.add(Some(parent), spec)
     }
 
-    /// Remove a leaf node. The id may be reused by a later [`UiCore::add`].
+    /// Remove a leaf node. Its id stays invalid, even once the slot is reused.
     ///
     /// # Panics
-    /// If `id` is the root or still has children.
+    /// If `id` is stale, is the root or still has children.
     pub fn remove(&mut self, id: NodeId) {
         assert!(id != self.root, "cannot remove the root");
         self.forget(id);
@@ -231,6 +243,28 @@ mod tests {
         assert_eq!(ui.active(), None);
         assert_eq!(ui.release(), None);
         assert!(ui.is_dirty());
+    }
+
+    #[test]
+    fn reused_slot_does_not_revive_old_id() {
+        let (mut ui, _, b) = two_buttons();
+        ui.remove(b);
+        assert!(ui.get(b).is_none());
+
+        let c = ui.add(ui.root(), button());
+        assert_eq!(c.index, b.index, "slot is reused");
+        assert_ne!(c, b);
+        assert!(ui.get(b).is_none());
+        assert!(ui.get(c).is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "stale NodeId")]
+    fn changing_a_removed_node_panics() {
+        let (mut ui, _, b) = two_buttons();
+        ui.remove(b);
+        ui.add(ui.root(), button());
+        ui.set_paint(b, PaintStyle::flat([1, 2, 3], 0.0));
     }
 
     #[test]

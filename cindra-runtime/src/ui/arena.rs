@@ -1,4 +1,4 @@
-//! Node arena: a flat `Vec<Node>` indexed by [`NodeId`], with a parallel
+//! Node arena: a flat `Vec` of generational slots addressed by [`NodeId`], with a parallel
 //! `TaffyTree` that owns the layout.
 
 use taffy::{Display, Style, TaffyTree};
@@ -62,13 +62,17 @@ pub struct Node {
     pub interactive: bool,
     pub visible: bool,
     pub payload: u32,
-    alive: bool,
     pub(crate) taffy: taffy::NodeId,
     shown_display: Display,
 }
 
+struct Slot {
+    generation: u32,
+    node: Option<Node>,
+}
+
 pub(crate) struct Arena {
-    nodes: Vec<Node>,
+    slots: Vec<Slot>,
     pub(crate) taffy: TaffyTree<()>,
     free: Vec<u32>,
 }
@@ -76,26 +80,44 @@ pub(crate) struct Arena {
 impl Arena {
     pub fn new() -> Self {
         Self {
-            nodes: Vec::new(),
+            slots: Vec::new(),
             taffy: TaffyTree::new(),
             free: Vec::new(),
         }
     }
 
-    pub fn node(&self, id: NodeId) -> &Node {
-        let n = &self.nodes[id.0 as usize];
-        debug_assert!(n.alive, "stale NodeId {id:?}");
-        n
+    /// `None` once the node has been removed, even if its slot was reused.
+    pub fn get(&self, id: NodeId) -> Option<&Node> {
+        let slot = self.slots.get(id.index as usize)?;
+        if slot.generation != id.generation {
+            return None;
+        }
+        slot.node.as_ref()
     }
 
+    #[track_caller]
+    pub fn node(&self, id: NodeId) -> &Node {
+        match self.get(id) {
+            Some(n) => n,
+            None => panic!("stale {id:?}"),
+        }
+    }
+
+    #[track_caller]
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
-        let n = &mut self.nodes[id.0 as usize];
-        debug_assert!(n.alive, "stale NodeId {id:?}");
-        n
+        let slot = self.slots.get_mut(id.index as usize);
+        let live = slot.filter(|s| s.generation == id.generation);
+        match live.and_then(|s| s.node.as_mut()) {
+            Some(n) => n,
+            None => panic!("stale {id:?}"),
+        }
     }
 
     /// Add a node (and its Taffy twin) under `parent`.
+    #[track_caller]
     pub fn add(&mut self, parent: Option<NodeId>, spec: NodeSpec) -> NodeId {
+        // Check the parent before creating anything, so a stale one leaks nothing.
+        let parent_taffy = parent.map(|p| self.node(p).taffy);
         let shown_display = spec.style.display;
         let t = self.taffy.new_leaf(spec.style).expect("taffy leaf");
         let node = Node {
@@ -108,22 +130,31 @@ impl Arena {
             interactive: spec.interactive,
             visible: true,
             payload: spec.payload,
-            alive: true,
             taffy: t,
             shown_display,
         };
         let id = match self.free.pop() {
-            Some(i) => {
-                self.nodes[i as usize] = node;
-                NodeId(i)
+            Some(index) => {
+                let slot = &mut self.slots[index as usize];
+                slot.node = Some(node);
+                
+                NodeId {
+                    index,
+                    generation: slot.generation,
+                }
             }
             None => {
-                self.nodes.push(node);
-                NodeId(self.nodes.len() as u32 - 1)
+                self.slots.push(Slot {
+                    generation: 0,
+                    node: Some(node),
+                });
+                NodeId {
+                    index: self.slots.len() as u32 - 1,
+                    generation: 0,
+                }
             }
         };
-        if let Some(p) = parent {
-            let pt = self.node(p).taffy;
+        if let (Some(p), Some(pt)) = (parent, parent_taffy) {
             self.taffy.add_child(pt, t).expect("taffy add_child");
             self.node_mut(p).children.push(id);
         }
@@ -132,6 +163,7 @@ impl Arena {
 
     /// Remove a leaf node. Returns its last on-screen rect so the caller can
     /// damage it.
+    #[track_caller]
     pub fn remove(&mut self, id: NodeId) -> IRect {
         assert!(self.node(id).children.is_empty(), "remove leaves only");
         let (parent, t, rect) = {
@@ -142,10 +174,13 @@ impl Arena {
             self.node_mut(p).children.retain(|c| *c != id);
         }
         self.taffy.remove(t).expect("taffy remove");
-        let n = self.node_mut(id);
-        n.alive = false;
-        n.parent = None;
-        self.free.push(id.0);
+        let slot = &mut self.slots[id.index as usize];
+        slot.node = None;
+        // A slot whose generation would wrap is retired rather than reused.
+        if let Some(next) = slot.generation.checked_add(1) {
+            slot.generation = next;
+            self.free.push(id.index);
+        }
         rect
     }
 
