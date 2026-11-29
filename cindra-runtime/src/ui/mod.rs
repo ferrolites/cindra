@@ -11,31 +11,20 @@ mod input;
 mod layout;
 mod paint;
 
-use taffy::prelude::*;
-
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
+/// Only boxes are drawn so far; text and scrolling come later.
+pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
 pub use paint::{BAND_H, Painter, band_range};
+use taffy::{Dimension, Size, style_helpers::length};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
     index: u32,
     /// Bumped each time a slot is freed, so old ids stop matching.
     generation: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct NodeKey(pub u64);
-
-/// UI primitives. Only boxes are drawn so far; text and scrolling come later.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NodeKind {
-    Box,
-    Text,
-    TextInput,
-    Scroll,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -177,6 +166,8 @@ fn window_size(w: u32, h: u32) -> Size<Dimension> {
 
 #[cfg(test)]
 mod tests {
+    use taffy::Style;
+
     use super::*;
 
     fn button() -> NodeSpec {

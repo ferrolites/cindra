@@ -79,9 +79,13 @@ grow. The target for a real app is 25 MB or less at idle.
 - [ ] HTML/CSS compiler and state macros
 - [ ] Hot reload and the `cindra` CLI
 
-The details live in the [technical spec](TechSpecs.md) and the
-[architecture notes](TechArchitecture.md). Run the tests with
-`cargo test --workspace`.
+See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
+the [technical spec](TechSpecs.md) and the
+[architecture notes](TechArchitecture.md).
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 

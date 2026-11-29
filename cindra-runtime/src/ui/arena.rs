@@ -137,7 +137,7 @@ impl Arena {
             Some(index) => {
                 let slot = &mut self.slots[index as usize];
                 slot.node = Some(node);
-                
+
                 NodeId {
                     index,
                     generation: slot.generation,
