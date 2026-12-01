@@ -1,12 +1,9 @@
-//! What makes the tree change. Placeholders until this part is written.
+//! What makes the tree change: expressions, and the bindings that use them.
 
-use serde::{Deserialize, Serialize};
+mod binding;
+mod event;
+mod expr;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Expr {}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Binding {}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum EventBinding {}
+pub use binding::{Binding, Target};
+pub use event::{Action, Event, EventBinding};
+pub use expr::{BinOp, Expr, Literal, Root, Step};

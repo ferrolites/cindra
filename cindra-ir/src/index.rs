@@ -31,4 +31,8 @@ index! {
     EnumIdx,
     /// Position of a struct in the field table.
     StructIdx,
+    /// Position of a field within one struct's `fields`.
+    FieldIdx,
+    /// Position in `FieldTable::actions`.
+    ActionIdx,
 }
