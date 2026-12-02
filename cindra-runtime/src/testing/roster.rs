@@ -27,6 +27,9 @@ pub const WHEN_SELECTED: &str = "when-selected";
 /// The `id` of the star, shown on the selected row only.
 pub const STAR: &str = "star";
 
+/// The `id` of the scroll container that [`scrolling_module`] puts the rows in.
+pub const LIST: &str = "list";
+
 /// The row's background when it is not selected.
 pub const ROW_BASE: [u8; 3] = [0x16, 0x20, 0x2e];
 /// The row's background while selected.
@@ -371,4 +374,56 @@ pub fn module() -> IrModule {
             },
         ],
     }
+}
+
+/// [`module()`] with the rows inside a scroll container `viewport` pixels tall, so
+/// only the rows near the top and bottom of what is showing exist.
+///
+/// The container is node 2, and everything that was at 2 or later moves down one.
+pub fn scrolling_module(viewport: f32) -> IrModule {
+    let mut module = module();
+    let shift = |at: NodeIdx| if at.0 >= 2 { NodeIdx(at.0 + 1) } else { at };
+
+    for node in &mut module.nodes {
+        // An end of 2 is the end of the add button, which stays before the list.
+        if node.end.0 > 2 {
+            node.end = NodeIdx(node.end.0 + 1);
+        }
+        node.parent = node.parent.map(shift);
+    }
+    for binding in &mut module.bindings {
+        binding.node = shift(binding.node);
+    }
+    for event in &mut module.events {
+        event.node = shift(event.node);
+    }
+
+    // The `x-for` was a child of the root and now sits inside the container.
+    module.nodes[2].parent = Some(NodeIdx(2));
+    let style = StyleIdx(module.styles.len() as u32);
+    module.nodes.insert(
+        2,
+        IrNode {
+            key: NodeKey::from_id(LIST),
+            parent: Some(NodeIdx(0)),
+            end: NodeIdx(10),
+            content: Content::Element {
+                kind: NodeKind::Scroll,
+                text: None,
+            },
+            style,
+        },
+    );
+    module.styles.push(Style {
+        base: vec![
+            Decl::FlexDirection(FlexDirection::Column),
+            Decl::Width(Length::Px(420.0)),
+            Decl::Height(Length::Px(viewport)),
+            Decl::FlexShrink(0.0),
+            Decl::Gap(4.0),
+            Decl::Background(Color([0x10, 0x16, 0x1e])),
+        ],
+        variants: vec![],
+    });
+    module
 }

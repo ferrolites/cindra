@@ -3,8 +3,7 @@
 
 use taffy::prelude::*;
 
-use super::IRect;
-use super::UiTree;
+use super::{IRect, NodeKind, UiTree};
 
 impl UiTree {
     /// Run Taffy only if the layout is dirty. Returns true if it ran.
@@ -52,8 +51,27 @@ impl UiTree {
                 self.damage.add(rect);
                 self.arena.node_mut(id).abs_rect = rect;
             }
+            // A scroll container moves what is inside it, and stops moving it once
+            // the last of its contents is showing.
+            let mut inside_y = ay;
+            if self.arena.node(id).kind == NodeKind::Scroll {
+                let mut bottom = 0.0f32;
+                for &c in &self.arena.node(id).children {
+                    let child = self
+                        .arena
+                        .taffy
+                        .layout(self.arena.node(c).taffy)
+                        .expect("layout");
+                    bottom = bottom.max(child.location.y + child.size.height);
+                }
+                bottom += l.padding.bottom + l.border.bottom;
+                let node = self.arena.node_mut(id);
+                node.scroll_max = (bottom - l.size.height).max(0.0).round() as i32;
+                node.scroll = node.scroll.clamp(0, node.scroll_max);
+                inside_y -= node.scroll as f32;
+            }
             for &c in &self.arena.node(id).children {
-                stack.push((c, ax, ay));
+                stack.push((c, ax, inside_y));
             }
         }
         self.refresh_hover();

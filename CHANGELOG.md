@@ -29,6 +29,11 @@ released yet; until 1.0, any release may break the API.
   tells the runtime how long a list is.
 - A click on something inside an interactive node goes to that node, as in a
   browser.
+- Scroll containers (`NodeKind::Scroll`): the wheel scrolls, contents are clipped
+  to the box, and hit-testing stops at its edge. An `x-for` directly inside one
+  only keeps the rows near the viewport, with spacers for the rest, so a list of
+  a million costs the same as a list of a hundred. Rows must all be one height.
+- `examples/ir_roster.rs`, a scrolling list in a window.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 

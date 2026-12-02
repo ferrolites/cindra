@@ -694,4 +694,136 @@ mod tests {
             assert_eq!(names(&ui), ["Person 4"]);
         }
     }
+
+    mod scrolling {
+        use super::super::roster::*;
+        use super::*;
+
+        const VIEWPORT: f32 = 160.0;
+
+        fn app(count: u64) -> Headless<Roster> {
+            Headless::new(scrolling_module(VIEWPORT), Roster::with_people(count))
+                .expect("the scrolling roster mounts")
+        }
+
+        fn list(ui: &Headless<Roster>) -> IRect {
+            ui.node(LIST).expect("the list").abs_rect
+        }
+
+        fn point_in_list(ui: &mut Headless<Roster>) {
+            let rect = list(ui);
+            ui.handle(Input::PointerMoved {
+                x: rect.x0 + 100,
+                y: rect.y0 + 40,
+            });
+        }
+
+        #[test]
+        fn only_the_rows_near_the_viewport_exist() {
+            let ui = app(1000);
+            let rows = ui.nodes(ROW).len();
+            // 160 pixels shows 5 rows; a few more are kept either side.
+            assert!((5..=14).contains(&rows), "{rows} rows mounted");
+            assert_eq!(ui.texts(NAME)[0], "Person 1");
+            assert_eq!(ui.app().people.len(), 1000);
+        }
+
+        #[test]
+        fn fifty_thousand_rows_cost_no_more_than_a_thousand() {
+            let big = app(50_000);
+            let small = app(1000);
+            assert_eq!(big.nodes(ROW).len(), small.nodes(ROW).len());
+        }
+
+        #[test]
+        fn the_wheel_moves_the_window() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            ui.handle(Input::Wheel { dy: 320 });
+
+            let names = ui.texts(NAME);
+            assert!(names.contains(&"Person 11".to_string()), "{names:?}");
+            assert!(names.contains(&"Person 14".to_string()), "{names:?}");
+            assert!(!names.contains(&"Person 1".to_string()));
+            assert!(ui.nodes(ROW).len() <= 14);
+        }
+
+        #[test]
+        fn it_stops_at_the_end_of_the_list() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            ui.handle(Input::Wheel { dy: 10_000_000 });
+
+            let list = ui.node(LIST).unwrap();
+            // 1000 rows of 28 with 999 gaps of 4, in a box 160 tall.
+            let content = 1000 * 28 + 999 * 4;
+            assert_eq!(list.scroll_max, content - 160);
+            assert_eq!(list.scroll, list.scroll_max);
+            assert_eq!(ui.texts(NAME).last().unwrap(), "Person 1000");
+
+            ui.handle(Input::Wheel { dy: -10_000_000 });
+            assert_eq!(ui.node(LIST).unwrap().scroll, 0);
+            assert_eq!(ui.texts(NAME)[0], "Person 1");
+        }
+
+        #[test]
+        fn a_click_after_scrolling_reaches_the_row_under_it() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            ui.handle(Input::Wheel { dy: 3200 });
+
+            let rect = list(&ui);
+            let (x, y) = (rect.x0 + 100, rect.y0 + 20);
+            ui.handle(Input::PointerMoved { x, y });
+            ui.handle(Input::PointerPressed);
+            let update = ui.handle(Input::PointerReleased).clone();
+            assert!(update.errors.is_empty());
+
+            // Row 100 starts at 100 * 32 = 3200, so the pointer, 20 down, is on it.
+            assert_eq!(ui.app().selected, 101);
+        }
+
+        #[test]
+        fn rows_are_cut_at_the_edge_of_the_list() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            // Half a row up: the top row is partly above the list.
+            ui.handle(Input::Wheel { dy: 16 });
+
+            let rect = list(&ui);
+            let x = (rect.x0 + 10 + 8 + 160 + 8 + 30 + 8 + 4) as u32;
+            let remove = [0xdc, 0x26, 0x26];
+            assert_eq!(ui.surface().rgb(x, rect.y0 as u32 + 3), remove);
+            // Just above the list is the page, not the row that was scrolled past.
+            assert_eq!(
+                ui.surface().rgb(x, (rect.y0 - 1) as u32),
+                [0x0b, 0x0f, 0x14]
+            );
+        }
+
+        #[test]
+        fn adding_while_scrolled_keeps_the_window() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            ui.handle(Input::Wheel { dy: 3200 });
+            let before = ui.texts(NAME);
+
+            ui.change(|app| app.add());
+            assert_eq!(ui.texts(NAME), before, "the same rows are showing");
+            assert_eq!(ui.app().people.len(), 1001);
+            assert!(ui.last_update().errors.is_empty());
+        }
+
+        #[test]
+        fn removing_a_row_inside_the_window_closes_the_gap() {
+            let mut ui = app(1000);
+            ui.change(|app| app.remove(3));
+            let names = ui.texts(NAME);
+            assert_eq!(
+                &names[..4],
+                ["Person 1", "Person 2", "Person 4", "Person 5"]
+            );
+            assert_eq!(ui.node(LIST).unwrap().scroll_max, 999 * 28 + 998 * 4 - 160);
+        }
+    }
 }

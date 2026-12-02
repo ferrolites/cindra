@@ -21,7 +21,8 @@
 
 use std::collections::HashMap;
 
-use cindra_ir::{Content, FieldIdx, IrModule, LocalIdx, NodeIdx, NodeKey, Target};
+use cindra_ir::{Content, FieldIdx, IrModule, LocalIdx, NodeIdx, NodeKey, NodeKind, Target};
+use taffy::style_helpers::length;
 
 use super::eval::{Local, Scope, fields_read};
 use super::{MountError, Update, style};
@@ -37,7 +38,13 @@ pub(super) enum Kind {
     /// An `x-for`: where its list lives in the app's data, once known.
     For {
         list: Option<(FieldIdx, Vec<StateStep>)>,
+        /// Set when the `x-for` sits directly in a scroll container, so that only
+        /// the rows near the viewport exist.
+        virt: Option<Virt>,
     },
+    /// An empty box that stands in for the rows of a virtual `x-for` that are not
+    /// mounted, so the container's contents stay as long as the whole list.
+    Spacer,
     /// One row of an `x-for`. Its parent is that `x-for`.
     Row {
         /// Position in the list.
@@ -45,6 +52,22 @@ pub(super) enum Kind {
         /// What tells this row from the others.
         key: super::eval::Key,
     },
+}
+
+/// Which rows of a virtual `x-for` exist, and what is known about their size.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Virt {
+    /// The first row that is mounted.
+    pub first: usize,
+    /// One past the last row that is mounted. 0 until the first sync.
+    pub last: usize,
+    /// How far apart rows start: a row's height plus the gap. 0 until measured.
+    pub pitch: f32,
+    /// The gap the container puts between rows.
+    pub gap: f32,
+    /// The spacers above the first mounted row and below the last.
+    pub top: Option<usize>,
+    pub bottom: Option<usize>,
 }
 
 /// One appearance of a module node.
@@ -118,6 +141,7 @@ impl Scope for OccScope<'_> {
                 if local == item {
                     let Kind::For {
                         list: Some((field, steps)),
+                        ..
                     } = &self.live.occ(occ.parent?).kind
                     else {
                         return None;
@@ -231,7 +255,7 @@ impl Live {
             })
             .collect();
 
-        let mut root_spec = spec(&module, &interactive, &text_bound, 0);
+        let mut root_spec = spec(&module, &interactive, &text_bound, 0, false);
         root_spec.payload = 0;
         let tree = UiTree::new(root_spec, size);
         let root = Occ {
@@ -341,7 +365,14 @@ impl Live {
             Content::Element { .. } => {
                 let id = self.alloc(position, parent, Kind::Element);
                 let tree_parent = self.tree_parent(parent);
-                let mut spec = spec(&self.module, &self.interactive, &self.text_bound, position);
+                let parent_scrolls = self.tree.node(tree_parent).kind == NodeKind::Scroll;
+                let mut spec = spec(
+                    &self.module,
+                    &self.interactive,
+                    &self.text_bound,
+                    position,
+                    parent_scrolls,
+                );
                 spec.payload = id as u32;
                 let node = self.tree.insert(tree_parent, base, spec);
                 self.occ_mut(id).tree = Some(node);
@@ -356,8 +387,13 @@ impl Live {
                 id
             }
             Content::For { .. } => {
-                let id = self.alloc(position, parent, Kind::For { list: None });
-                self.sync_for(id, state, update, Some(base));
+                // Rows are only made for what is on screen when the list is
+                // directly inside a scroll container.
+                let tree_parent = self.tree_parent(parent);
+                let virt =
+                    (self.tree.node(tree_parent).kind == NodeKind::Scroll).then(Virt::default);
+                let id = self.alloc(position, parent, Kind::For { list: None, virt });
+                self.sync_for(id, state, update, Some(base), true);
                 id
             }
         }
@@ -374,13 +410,58 @@ impl Live {
         base: usize,
     ) -> usize {
         let node = self.occ(parent).node;
-        let id = self.alloc(node, parent, Kind::Row { index, key });
+        // A row is not a place a module node appears, so it is not listed with them.
+        let id = self.alloc_with(node, parent, Kind::Row { index, key }, false);
         self.mount_children(id, state, update, base);
         id
     }
 
+    /// Makes a spacer under a virtual `x-for`, at tree position `at`.
+    pub fn mount_spacer(&mut self, parent: usize, at: usize) -> usize {
+        let node = self.occ(parent).node;
+        let id = self.alloc_with(node, parent, Kind::Spacer, false);
+        let tree_parent = self.tree_parent(parent);
+        let tree_node = self.tree.insert(tree_parent, at, NodeSpec::default());
+        self.occ_mut(id).tree = Some(tree_node);
+        self.bump(Some(parent), 1);
+        id
+    }
+
+    /// Gives a spacer the height of the rows it stands for. `top` is whether it
+    /// sits above the rows. Its margin takes back the gap on the side facing the
+    /// rows, so the rows land where they would with every one mounted.
+    pub fn size_spacer(&mut self, spacer: usize, height: f32, gap: f32, top: bool) {
+        let Some(node) = self.occ(spacer).tree else {
+            return;
+        };
+        let mut style = taffy::Style {
+            size: taffy::Size {
+                width: length(0.0),
+                height: length(height),
+            },
+            flex_shrink: 0.0,
+            ..taffy::Style::default()
+        };
+        if top {
+            style.margin.bottom = length(-gap);
+        } else {
+            style.margin.top = length(-gap);
+        }
+        self.tree.set_style(node, style);
+    }
+
     fn alloc(&mut self, node: usize, parent: usize, kind: Kind) -> usize {
-        let slot = self.by_node[node].len();
+        self.alloc_with(node, parent, kind, true)
+    }
+
+    /// `listed` is whether it counts as an appearance of the module node. A
+    /// spacer does not.
+    fn alloc_with(&mut self, node: usize, parent: usize, kind: Kind, listed: bool) -> usize {
+        let slot = if listed {
+            self.by_node[node].len()
+        } else {
+            usize::MAX
+        };
         let occ = Occ {
             node,
             parent: Some(parent),
@@ -402,13 +483,15 @@ impl Live {
                 self.occs.len() - 1
             }
         };
-        self.by_node[node].push(id);
+        if listed {
+            self.by_node[node].push(id);
+        }
         self.occ_mut(parent).children.push(id);
         id
     }
 
     /// The tree node that nodes created under `from` go under.
-    fn tree_parent(&self, from: usize) -> NodeId {
+    pub fn tree_parent(&self, from: usize) -> NodeId {
         let mut current = from;
         loop {
             let occ = self.occ(current);
@@ -485,21 +568,30 @@ impl Live {
         if let Some(node) = occ.tree {
             self.tree.remove(node);
         }
-        let list = &mut self.by_node[occ.node];
-        list.swap_remove(occ.slot);
-        if let Some(&moved) = list.get(occ.slot) {
-            self.occ_mut(moved).slot = occ.slot;
+        if occ.slot != usize::MAX {
+            let list = &mut self.by_node[occ.node];
+            list.swap_remove(occ.slot);
+            if let Some(&moved) = list.get(occ.slot) {
+                self.occ_mut(moved).slot = occ.slot;
+            }
         }
     }
 }
 
 /// What the tree needs to create the element at `position`.
-fn spec(module: &IrModule, interactive: &[bool], text_bound: &[bool], position: usize) -> NodeSpec {
+fn spec(
+    module: &IrModule,
+    interactive: &[bool],
+    text_bound: &[bool],
+    position: usize,
+    parent_scrolls: bool,
+) -> NodeSpec {
     let node = &module.nodes[position];
     let Content::Element { kind, text } = node.content else {
         unreachable!("only elements become tree nodes");
     };
-    let resolved = style::resolve(&[&module.styles[node.style.0 as usize]]);
+    let mut resolved = style::resolve(&[&module.styles[node.style.0 as usize]]);
+    style::place(kind, parent_scrolls, &mut resolved.layout);
     NodeSpec {
         key: node.key,
         kind,

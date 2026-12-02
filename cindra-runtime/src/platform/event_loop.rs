@@ -11,11 +11,14 @@ use std::sync::Arc;
 use softbuffer::{Context, Surface as SbSurface};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use super::frame::Frame;
+
+/// How far one notch of a mouse wheel scrolls, in pixels.
+const LINE_PIXELS: f32 = 40.0;
 use super::window::{PlatformError, WindowConfig};
 use crate::state::UiState;
 use crate::ui::IRect;
@@ -174,6 +177,18 @@ impl<S: UiState> ApplicationHandler for Host<S> {
                 ElementState::Pressed => Input::PointerPressed,
                 ElementState::Released => Input::PointerReleased,
             }),
+
+            WindowEvent::MouseWheel { delta, .. } => {
+                // A notch is a few lines; the sign is flipped, because turning the
+                // wheel up moves the content down.
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => -(lines * LINE_PIXELS),
+                    MouseScrollDelta::PixelDelta(position) => -position.y as f32,
+                };
+                self.dispatch(Input::Wheel {
+                    dy: dy.round() as i32,
+                });
+            }
 
             WindowEvent::RedrawRequested => self.paint(),
             _ => {}

@@ -1,15 +1,17 @@
 //! How the runtime copes with big lists, with no window.
 //!
 //!   cargo run --release -p cindra-runtime --example stress
-//!   cargo run --release -p cindra-runtime --example stress -- 50000
+//!   cargo run --release -p cindra-runtime --example stress -- scroll 50000
+//!   cargo run --release -p cindra-runtime --example stress -- list 10000
 //!
 //! Builds the roster app with N people (4 nodes per row, plus one while selected),
 //! then times the things an app does: mounting, resizing, adding, removing,
 //! selecting and reversing. Every step also paints, as the window would, into a
 //! 1920x1080 surface. Times are wall-clock milliseconds on this machine.
 //!
-//! The list is not clipped or scrolled yet, so rows past the bottom of the window
-//! still exist in the tree and cost layout time. That is what is being measured.
+//! `list` mounts every row, which is what a list outside a scroll container does.
+//! `scroll` puts the rows in a 600 pixel scroll container, so only the ones near
+//! the viewport exist; it also times scrolling. With no arguments it runs both.
 
 use std::time::Instant;
 
@@ -21,12 +23,20 @@ use cindra_runtime::view::{Input, Update};
 mod probe;
 
 fn main() {
-    let sizes: Vec<u64> = match std::env::args().nth(1) {
-        Some(n) => vec![n.parse().expect("a number of rows")],
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let scrolling = match args.first().map(String::as_str) {
+        Some("list") => vec![false],
+        Some("scroll") => vec![true],
+        _ => vec![false, true],
+    };
+    let sizes: Vec<u64> = match args.last().and_then(|n| n.parse().ok()) {
+        Some(n) => vec![n],
         None => vec![1_000, 10_000, 50_000],
     };
-    for rows in sizes {
-        run(rows);
+    for scroll in scrolling {
+        for &rows in &sizes {
+            run(rows, scroll);
+        }
     }
 }
 
@@ -47,18 +57,29 @@ fn report(label: &str, started: Instant, update: Option<&Update>) {
     }
 }
 
-fn run(rows: u64) {
-    println!("\n{rows} rows ({} tree nodes)", rows * 4 + 3);
+fn run(rows: u64, scroll: bool) {
+    let mode = if scroll {
+        "in a scroll container"
+    } else {
+        "all mounted"
+    };
+    println!("\n{rows} rows, {mode}");
     println!("  memory at start: {}", memory());
 
     let started = Instant::now();
-    let mut ui = Headless::new(roster::module(), Roster::with_people(rows)).expect("mounts");
+    let module = if scroll {
+        roster::scrolling_module(600.0)
+    } else {
+        roster::module()
+    };
+    let mut ui = Headless::new(module, Roster::with_people(rows)).expect("mounts");
     report("mount + first layout + paint", started, None);
 
     let started = Instant::now();
     let update = ui.resize(1920, 1080).clone();
     report("resize to 1080p", started, Some(&update));
     println!("  memory with the list: {}", memory());
+    println!("  rows mounted: {}", ui.nodes(roster::ROW).len());
 
     let started = Instant::now();
     let update = ui.change(|app| app.add()).clone();
@@ -80,6 +101,20 @@ fn run(rows: u64) {
     let started = Instant::now();
     let update = ui.handle(Input::PointerMoved { x: 200, y: 400 }).clone();
     report("move the pointer", started, Some(&update));
+
+    if scroll {
+        let started = Instant::now();
+        let update = ui.handle(Input::Wheel { dy: 40 }).clone();
+        report("scroll one notch", started, Some(&update));
+
+        let started = Instant::now();
+        let update = ui.handle(Input::Wheel { dy: 1_000_000 }).clone();
+        report("jump to the end", started, Some(&update));
+
+        let started = Instant::now();
+        let update = ui.handle(Input::Wheel { dy: -500_000 }).clone();
+        report("jump back up", started, Some(&update));
+    }
 
     let started = Instant::now();
     let update = ui.click(ADD).clone();

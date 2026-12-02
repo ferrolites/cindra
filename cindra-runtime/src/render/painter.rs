@@ -9,7 +9,7 @@ use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape};
 use vello_cpu::peniko::Color;
 use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
-use crate::ui::{IRect, NodeId, TextPaint, UiTree};
+use crate::ui::{IRect, NodeId, NodeKind, TextPaint, UiTree};
 
 pub const BAND_H: i32 = 64;
 
@@ -80,6 +80,19 @@ impl Painter {
                     continue;
                 }
                 let rc = &n.abs_rect;
+                // Inside a scroll container, only what is within it shows.
+                let clip = scroll_clip(ui, id);
+                if clip.is_some_and(|clip| !clip.intersects(rc)) {
+                    continue;
+                }
+                if let Some(clip) = clip {
+                    self.ctx.push_clip_rect(&Rect::new(
+                        clip.x0 as f64,
+                        clip.y0 as f64,
+                        clip.x1 as f64,
+                        clip.y1 as f64,
+                    ));
+                }
                 if n.paint.fill {
                     let [r, g, b8] = node_color(ui, id);
                     self.ctx.set_paint(Color::from_rgb8(r, g, b8));
@@ -111,6 +124,9 @@ impl Painter {
                     draw_text(&mut self.ctx, resources, &text, rc);
                     self.ctx.pop_clip();
                 }
+                if clip.is_some() {
+                    self.ctx.pop_clip();
+                }
             }
             self.ctx.flush();
             self.ctx.render(&mut self.pixmap, resources);
@@ -134,6 +150,23 @@ impl Painter {
         }
         bands
     }
+}
+
+/// The area a node is cut to by the scroll containers above it, if any.
+fn scroll_clip(ui: &UiTree, id: NodeId) -> Option<IRect> {
+    let mut clip: Option<IRect> = None;
+    let mut current = ui.node(id).parent;
+    while let Some(parent) = current {
+        let node = ui.node(parent);
+        if node.kind == NodeKind::Scroll {
+            clip = match clip {
+                Some(so_far) => Some(so_far.intersect(&node.abs_rect).unwrap_or_default()),
+                None => Some(node.abs_rect),
+            };
+        }
+        current = node.parent;
+    }
+    clip
 }
 
 /// Draws a node's text, starting inside its box. The caller clips it to the box.

@@ -73,6 +73,11 @@ pub struct Node {
     pub interactive: bool,
     pub visible: bool,
     pub payload: u32,
+    /// How far a scroll container's contents are moved up, in pixels. Always 0
+    /// for any other node.
+    pub scroll: i32,
+    /// The furthest `scroll` can go, as of the last layout.
+    pub scroll_max: i32,
     pub(crate) taffy: taffy::NodeId,
     pub(crate) text: Option<TextBlock>,
     shown_display: Display,
@@ -158,6 +163,8 @@ impl Arena {
             interactive: spec.interactive,
             visible: true,
             payload: spec.payload,
+            scroll: 0,
+            scroll_max: 0,
             taffy: t,
             text,
             shown_display,

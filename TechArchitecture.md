@@ -345,6 +345,22 @@ What this says:
   row costs as much as redoing the list.
 - Reversing remounts every row, because the tree cannot move a node.
 - Taking the 10,000-row goal as "about 20 live rows" (spec section 10), none of
-  this matters once rows are only mounted while visible. Scroll containers come
-  next for that reason.
+  this matters once rows are only mounted while visible. See 6.5.
+
+### 6.5 Virtualized lists (2026-12-02)
+
+The same app with the rows in a 600 pixel scroll container. Only the rows near the
+viewport are mounted (22 at 1080p, three extra either side), and spacers keep the
+scroll length right.
+
+| Rows | Mount | Add one | Scroll one notch | Jump to the end | Private working set |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 5.5 ms | 0.2 ms | 0.7 ms | 1.2 ms | 10.0 MB |
+| 10,000 | 5.1 ms | 1.4 ms | 0.8 ms | 1.3 ms | 10.7 MB |
+| 50,000 | 11.6 ms | 6.1 ms | 0.8 ms | 1.2 ms | 13.2 MB |
+
+Scrolling costs the same at any length. What still grows with the list is working
+out every key when the list changes (to match rows and catch duplicates): about
+6 ms at 50,000 rows. Rows are assumed to be one height, measured from the ones
+that are mounted.
 

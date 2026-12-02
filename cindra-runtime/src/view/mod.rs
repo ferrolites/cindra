@@ -33,6 +33,10 @@ use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
 use crate::ui::{IRect, Node, NodeId};
 
+/// How many times a frame may lay out again because the rows in view changed.
+/// It settles after two or three; this only stops a layout that never does.
+const MAX_SETTLE: usize = 6;
+
 /// Window size until the platform reports the real one.
 const DEFAULT_SIZE: (u32, u32) = (800, 600);
 
@@ -52,6 +56,11 @@ pub enum Input {
     PointerPressed,
     /// The main button came up.
     PointerReleased,
+    /// The wheel or touchpad moved. Positive shows what is further down.
+    Wheel {
+        /// Pixels to scroll by.
+        dy: i32,
+    },
     /// The window changed size.
     Resized {
         /// New width in pixels.
@@ -148,6 +157,9 @@ impl<S: UiState> View<S> {
                 if let Some(clicked) = tree.release() {
                     self.click(clicked, &mut update);
                 }
+            }
+            Input::Wheel { dy } => {
+                tree.scroll_under_cursor(dy);
             }
             Input::Resized { width, height } => tree.resize(width, height),
         }
@@ -341,9 +353,17 @@ impl<S: UiState> View<S> {
 
     /// Lays out if anything moved and collects what needs repainting.
     fn finish(&mut self, mut update: Update) -> Update {
+        let before = self.live.tree.stats.layouts;
+        // Rows of a long list only exist near the viewport, and where that is
+        // is only known once the container has been laid out. Moving the window
+        // can change the layout, so go round until it settles.
+        for _ in 0..MAX_SETTLE {
+            self.live.tree.run_layout();
+            if !self.live.virtual_sync(&self.state, &mut update) {
+                break;
+            }
+        }
         let tree = &mut self.live.tree;
-        let before = tree.stats.layouts;
-        tree.run_layout();
         update.work.layouts = (tree.stats.layouts - before) as u32;
         update.damage = tree.damage.take(tree.size());
         update

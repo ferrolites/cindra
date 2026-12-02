@@ -9,7 +9,9 @@
 //! its layout or its text; a variant background needs a base background too,
 //! or the box is the wrong colour until the variant applies.
 
-use cindra_ir::{Align, Decl, Display, Distribute, FlexDirection, Length, Side, State, Style};
+use cindra_ir::{
+    Align, Decl, Display, Distribute, FlexDirection, Length, NodeKind, Side, State, Style,
+};
 use taffy::style_helpers::{auto, length, percent};
 
 use crate::ui::{PaintStyle, Rgb, TextStyle};
@@ -19,6 +21,23 @@ pub(crate) struct Resolved {
     pub layout: taffy::Style,
     pub paint: PaintStyle,
     pub text: TextStyle,
+}
+
+/// Layout rules that follow from where a node is, not from what the module says.
+///
+/// A scroll container lets its contents run past its edge, so it needs the
+/// overflow set. And what is directly inside one must not shrink to fit: that
+/// would make every row squash instead of the list getting longer.
+pub(crate) fn place(kind: NodeKind, parent_scrolls: bool, style: &mut taffy::Style) {
+    if kind == NodeKind::Scroll {
+        style.overflow = taffy::Point {
+            x: taffy::Overflow::Visible,
+            y: taffy::Overflow::Scroll,
+        };
+    }
+    if parent_scrolls {
+        style.flex_shrink = 0.0;
+    }
 }
 
 /// The paint settings found so far while applying declarations.

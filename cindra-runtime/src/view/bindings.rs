@@ -15,10 +15,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cindra_ir::{Content, FieldIdx, Target};
+use cindra_ir::{Content, FieldIdx, NodeKind, Target};
 
 use super::eval::{EvalError, Key, RowScope, Scope, eval, key_of, list_of};
-use super::mount::{Kind, Live};
+use super::mount::{Kind, Live, Virt};
 use super::{Update, style};
 use crate::state::{StateStep, UiState, Value};
 
@@ -61,7 +61,7 @@ impl Live {
                 }
                 match self.occ(id).kind {
                     Kind::If { .. } => self.sync_if(id, state, update, None),
-                    Kind::For { .. } => self.sync_for(id, state, update, None),
+                    Kind::For { .. } => self.sync_for(id, state, update, None, true),
                     _ => {}
                 }
             }
@@ -132,12 +132,18 @@ impl Live {
     /// kept, so its nodes live on, and only new keys make rows and gone keys
     /// remove them. If the surviving rows changed order, they are all made again,
     /// since the tree cannot move a node yet.
+    ///
+    /// In a scroll container only the rows in the current window are made (see
+    /// [`virtual_sync`](Self::virtual_sync)). `full` says the list itself may have
+    /// changed, so every key is worked out and checked; when only the window
+    /// moved, just the keys of the rows in it are.
     pub(super) fn sync_for<S: UiState>(
         &mut self,
         id: usize,
         state: &S,
         update: &mut Update,
         base: Option<usize>,
+        full: bool,
     ) {
         let node = self.occ(id).node;
         let Content::For {
@@ -151,27 +157,55 @@ impl Live {
         };
         update.work.bindings_run += 1;
 
+        let mut virt = match &mut self.occ_mut(id).kind {
+            Kind::For { virt, .. } => virt.take(),
+            _ => return,
+        };
+
         let planned = {
             let scope = self.scope(Some(id));
-            plan_rows(&self.module.exprs, state, &scope, list, key, item, index)
+            plan_rows(
+                &self.module.exprs,
+                state,
+                &scope,
+                (list, key, item, index),
+                virt.as_ref(),
+                full,
+            )
         };
-        let (field, steps, keys) = match planned {
+        let Planned {
+            field,
+            steps,
+            len,
+            first,
+            keys,
+        } = match planned {
             Ok(planned) => planned,
             Err(error) => {
                 update.errors.push(error);
+                if let Kind::For { virt: slot, .. } = &mut self.occ_mut(id).kind {
+                    *slot = virt;
+                }
                 return;
             }
         };
-        self.occ_mut(id).kind = Kind::For {
-            list: Some((field, steps)),
-        };
+        if let Some(virt) = &mut virt {
+            virt.first = first;
+            virt.last = first + keys.len();
+        }
+        // Rows being made read the list through this, so it is set before they are.
+        if let Kind::For { list, .. } = &mut self.occ_mut(id).kind {
+            *list = Some((field, steps.clone()));
+        }
 
-        // Which old row has which key, and where each stood.
+        // Which old row has which key, and where each stood. The spacers stay.
         let old = std::mem::take(&mut self.occ_mut(id).children);
         let mut rows: HashMap<Key, usize> = HashMap::with_capacity(old.len());
+        let mut old_rows = Vec::with_capacity(old.len());
         for &row in &old {
             if let Kind::Row { key, .. } = &self.occ(row).kind {
                 rows.insert(key.clone(), row);
+                old_rows.push(row);
             }
         }
 
@@ -190,7 +224,7 @@ impl Live {
         }
 
         let wanted: HashSet<&Key> = keys.iter().collect();
-        for &row in &old {
+        for &row in &old_rows {
             let Kind::Row { key, .. } = &self.occ(row).kind else {
                 continue;
             };
@@ -203,7 +237,21 @@ impl Live {
         }
 
         let mut at = base.unwrap_or_else(|| self.elems_before(id));
-        for (position, key) in keys.into_iter().enumerate() {
+        let mut spacers = virt.as_ref().map(|virt| (virt.top, virt.bottom));
+        if let Some((top, _)) = &mut spacers {
+            let spacer = match top.take() {
+                Some(spacer) => {
+                    self.occ_mut(id).children.push(spacer);
+                    spacer
+                }
+                None => self.mount_spacer(id, at),
+            };
+            *top = Some(spacer);
+            at += 1;
+        }
+
+        for (offset, key) in keys.into_iter().enumerate() {
+            let position = first + offset;
             let row = match rows.remove(&key) {
                 Some(row) => {
                     if let Kind::Row { index, .. } = &mut self.occ_mut(row).kind {
@@ -216,6 +264,153 @@ impl Live {
             };
             at += self.contribution(row);
         }
+
+        if let Some((_, bottom)) = &mut spacers {
+            let spacer = match bottom.take() {
+                Some(spacer) => {
+                    self.occ_mut(id).children.push(spacer);
+                    spacer
+                }
+                None => self.mount_spacer(id, at),
+            };
+            *bottom = Some(spacer);
+        }
+
+        if let (Some(virt), Some((Some(top), Some(bottom)))) = (&mut virt, spacers) {
+            virt.top = Some(top);
+            virt.bottom = Some(bottom);
+            let (above, below) = (
+                first as f32 * virt.pitch,
+                (len - virt.last) as f32 * virt.pitch,
+            );
+            let gap = virt.gap;
+            self.size_spacer(top, above, gap, true);
+            self.size_spacer(bottom, below, gap, false);
+        }
+        self.occ_mut(id).kind = Kind::For {
+            list: Some((field, steps)),
+            virt,
+        };
+    }
+
+    /// Moves the window of every virtual `x-for` to what its container now shows,
+    /// after a layout has said where things are. Returns whether anything moved,
+    /// in which case the tree needs laying out again.
+    ///
+    /// The rows are assumed to be one height. Their spacing is measured from the
+    /// rows that are mounted: it is how far the last one is from the first,
+    /// divided by how many steps that is.
+    pub(super) fn virtual_sync<S: UiState>(&mut self, state: &S, update: &mut Update) -> bool {
+        let mut moved = false;
+        for node in 0..self.module.nodes.len() {
+            if !matches!(self.module.nodes[node].content, Content::For { .. }) {
+                continue;
+            }
+            for id in self.by_node[node].clone() {
+                if self.alive(id, node) {
+                    moved |= self.virtual_sync_one(id, state, update);
+                }
+            }
+        }
+        moved
+    }
+
+    fn virtual_sync_one<S: UiState>(&mut self, id: usize, state: &S, update: &mut Update) -> bool {
+        let Kind::For {
+            virt: Some(virt),
+            list: Some(_),
+        } = &self.occ(id).kind
+        else {
+            return false;
+        };
+        let virt = virt.clone();
+        let (Some(top), Some(_)) = (virt.top, virt.bottom) else {
+            return false;
+        };
+
+        let container = self.tree_parent(id);
+        let (viewport, offset, view_top) = {
+            let node = self.tree.node(container);
+            (node.abs_rect.height(), node.scroll, node.abs_rect.y0)
+        };
+        let Some(top_node) = self.occ(top).tree else {
+            return false;
+        };
+
+        // Measure the rows that are mounted.
+        let mut mounted = Vec::new();
+        for &child in &self.occ(id).children {
+            if matches!(self.occ(child).kind, Kind::Row { .. })
+                && let Some(node) = self.first_tree_of(child)
+            {
+                mounted.push(self.tree.node(node).abs_rect);
+            }
+        }
+        let (Some(first_row), Some(last_row)) = (mounted.first(), mounted.last()) else {
+            return false;
+        };
+        let height = first_row.height() as f32;
+        let (pitch, gap) = if mounted.len() > 1 {
+            let pitch = (last_row.y0 - first_row.y0) as f32 / (mounted.len() - 1) as f32;
+            (pitch, (pitch - height).max(0.0))
+        } else {
+            (height, 0.0)
+        };
+        if pitch < 1.0 {
+            return false;
+        }
+
+        // Where the list starts, in the container's own coordinates.
+        let origin = (self.tree.node(top_node).abs_rect.y0 - view_top + offset) as f32;
+        let len = {
+            let Kind::For {
+                list: Some((field, steps)),
+                ..
+            } = &self.occ(id).kind
+            else {
+                return false;
+            };
+            match state.len(*field, steps) {
+                Ok(len) => len,
+                Err(_) => return false,
+            }
+        };
+
+        let seen_first = ((offset as f32 - origin) / pitch).floor().max(0.0) as usize;
+        let seen_last = (((offset + viewport) as f32 - origin) / pitch)
+            .ceil()
+            .max(0.0) as usize;
+        let want_first = seen_first.saturating_sub(OVERSCAN).min(len);
+        let want_last = (seen_last + OVERSCAN).clamp(want_first, len);
+
+        let same = want_first == virt.first
+            && want_last == virt.last
+            && (pitch - virt.pitch).abs() < 0.01
+            && (gap - virt.gap).abs() < 0.01;
+        if same {
+            return false;
+        }
+        if let Kind::For {
+            virt: Some(stored), ..
+        } = &mut self.occ_mut(id).kind
+        {
+            stored.first = want_first;
+            stored.last = want_last;
+            stored.pitch = pitch;
+            stored.gap = gap;
+        }
+        self.sync_for(id, state, update, None, false);
+        true
+    }
+
+    /// The first tree node at or under an occurrence.
+    fn first_tree_of(&self, id: usize) -> Option<crate::ui::NodeId> {
+        let occ = self.occ(id);
+        occ.tree.or_else(|| {
+            occ.children
+                .iter()
+                .find_map(|&child| self.first_tree_of(child))
+        })
     }
 
     /// Works out one binding for one occurrence and applies it to its node.
@@ -267,29 +462,72 @@ impl Live {
                 layers.push(&self.module.styles[class.0 as usize]);
             }
         }
-        let resolved = style::resolve(&layers);
+        let mut resolved = style::resolve(&layers);
 
         let tree_node = occ.tree.expect("only elements are restyled");
+        let parent_scrolls = self
+            .tree
+            .node(tree_node)
+            .parent
+            .is_some_and(|parent| self.tree.node(parent).kind == NodeKind::Scroll);
+        style::place(
+            self.tree.node(tree_node).kind,
+            parent_scrolls,
+            &mut resolved.layout,
+        );
         self.tree.set_style(tree_node, resolved.layout);
         self.tree.set_paint(tree_node, resolved.paint);
         self.tree.set_text_style(tree_node, resolved.text);
     }
 }
 
-/// Where the list is and what key each of its items has.
+/// Rows kept above and below the ones in view, so a short scroll shows rows that
+/// are already there.
+const OVERSCAN: usize = 3;
+
+/// Rows made before the container has shown how many fit.
+const FIRST_ROWS: usize = 30;
+
+/// What [`plan_rows`] found out about a list.
+struct Planned {
+    field: FieldIdx,
+    /// Where the list is in the app's data.
+    steps: Vec<StateStep>,
+    /// How many items it holds.
+    len: usize,
+    /// The position of the first row to mount.
+    first: usize,
+    /// The keys of the rows to mount, from `first`.
+    keys: Vec<Key>,
+}
+
+/// Where the list is, how long it is, and the keys of the rows to mount.
+///
+/// Without a window that is every row. With one, it is the rows in the window;
+/// `full` then says whether to work out (and check) the key of every other row
+/// as well, which is only needed when the list itself may have changed.
 fn plan_rows<S: UiState>(
     exprs: &[cindra_ir::Expr],
     state: &S,
     scope: &dyn Scope,
-    list: cindra_ir::ExprIdx,
-    key: cindra_ir::ExprIdx,
-    item: cindra_ir::LocalIdx,
-    index: Option<cindra_ir::LocalIdx>,
-) -> Result<(FieldIdx, Vec<StateStep>, Vec<Key>), EvalError> {
+    template: (
+        cindra_ir::ExprIdx,
+        cindra_ir::ExprIdx,
+        cindra_ir::LocalIdx,
+        Option<cindra_ir::LocalIdx>,
+    ),
+    window: Option<&Virt>,
+    full: bool,
+) -> Result<Planned, EvalError> {
+    let (list, key, item, index) = template;
     let (field, steps, len) = list_of(exprs, state, scope, list)?;
-    let mut keys = Vec::with_capacity(len);
-    let mut seen = HashSet::with_capacity(len);
-    for row in 0..len {
+
+    let (first, last) = match window {
+        None => (0, len),
+        Some(virt) if virt.last == 0 || virt.first >= len => (0, len.min(FIRST_ROWS)),
+        Some(virt) => (virt.first, virt.last.clamp(virt.first, len)),
+    };
+    let key_of_row = |row: usize| {
         let row_scope = RowScope {
             item,
             index,
@@ -298,13 +536,33 @@ fn plan_rows<S: UiState>(
             row,
             outer: scope,
         };
-        let key = key_of(exprs, state, &row_scope, key)?;
-        if !seen.insert(key.clone()) {
-            return Err(EvalError::DuplicateKey);
+        key_of(exprs, state, &row_scope, key)
+    };
+
+    let mut keys = Vec::with_capacity(last - first);
+    if full {
+        let mut seen = HashSet::with_capacity(len);
+        for row in 0..len {
+            let key = key_of_row(row)?;
+            if !seen.insert(key.clone()) {
+                return Err(EvalError::DuplicateKey);
+            }
+            if (first..last).contains(&row) {
+                keys.push(key);
+            }
         }
-        keys.push(key);
+    } else {
+        for row in first..last {
+            keys.push(key_of_row(row)?);
+        }
     }
-    Ok((field, steps, keys))
+    Ok(Planned {
+        field,
+        steps,
+        len,
+        first,
+        keys,
+    })
 }
 
 pub(super) fn as_bool(value: &Value) -> Result<bool, EvalError> {

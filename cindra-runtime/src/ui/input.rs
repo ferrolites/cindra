@@ -1,12 +1,16 @@
 //! Hit-testing and hover/active tracking.
 
 use super::arena::Arena;
-use super::{NodeId, UiTree};
+use super::{NodeId, NodeKind, UiTree};
 
 /// Topmost, deepest visible node under (x, y): reverse paint order.
 fn hit_test(arena: &Arena, root: NodeId, x: i32, y: i32) -> Option<NodeId> {
     let n = arena.node(root);
     if !n.visible {
+        return None;
+    }
+    // What a scroll container holds is only there inside it.
+    if n.kind == NodeKind::Scroll && !n.abs_rect.contains(x, y) {
         return None;
     }
     for &c in n.children.iter().rev() {

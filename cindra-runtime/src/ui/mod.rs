@@ -109,6 +109,42 @@ impl UiTree {
         self.arena.paint_order(self.root, out);
     }
 
+    /// How far a scroll container is scrolled, in pixels.
+    pub fn scroll(&self, id: NodeId) -> i32 {
+        self.arena.node(id).scroll
+    }
+
+    /// Scrolls a container to `offset` pixels, within what its contents allow.
+    /// Returns whether it moved.
+    pub fn set_scroll(&mut self, id: NodeId, offset: i32) -> bool {
+        let node = self.arena.node_mut(id);
+        let offset = offset.clamp(0, node.scroll_max);
+        if node.kind != NodeKind::Scroll || node.scroll == offset {
+            return false;
+        }
+        node.scroll = offset;
+        self.layout_dirty = true;
+        true
+    }
+
+    /// Scrolls the closest scroll container under the pointer by `dy` pixels
+    /// (positive shows what is further down). Returns whether anything moved.
+    pub fn scroll_under_cursor(&mut self, dy: i32) -> bool {
+        let Some((x, y)) = self.cursor else {
+            return false;
+        };
+        let mut current = self.hit_test(x, y);
+        while let Some(id) = current {
+            let node = self.arena.node(id);
+            if node.kind == NodeKind::Scroll && node.scroll_max > 0 {
+                let target = node.scroll + dy;
+                return self.set_scroll(id, target);
+            }
+            current = node.parent;
+        }
+        false
+    }
+
     /// Anything that needs a redraw?
     pub fn is_dirty(&self) -> bool {
         self.layout_dirty || !self.damage.is_empty()
