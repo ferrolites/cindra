@@ -46,6 +46,10 @@ pub enum Decl {
     /// Corner radius in pixels.
     Radius(f32),
     TextColor(Color),
+    // Text
+    /// Font size in pixels. It changes how big text is, so unlike the paint
+    /// declarations it can move things.
+    FontSize(f32),
 }
 
 impl Decl {

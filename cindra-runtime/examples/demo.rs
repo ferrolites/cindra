@@ -25,6 +25,9 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
+#[path = "common/probe.rs"]
+mod probe;
+
 type SbSurface = Surface<Arc<Window>, Arc<Window>>;
 
 struct App {
@@ -66,14 +69,8 @@ impl App {
     }
 
     fn print_stats(&self, tag: &str) {
-        let mb = |b: usize| b as f64 / (1024.0 * 1024.0);
         let mem = match probe::sample() {
-            Some(m) => format!(
-                "private_ws={:.1}MB private_bytes={:.1}MB ws={:.1}MB",
-                mb(m.private_working_set),
-                mb(m.private_bytes),
-                mb(m.working_set)
-            ),
+            Some(sample) => sample.describe(),
             None => "mem=n/a".to_string(),
         };
         let ui_stats = match &self.scene {
@@ -334,58 +331,6 @@ fn main() {
         .expect("run app");
 }
 
-/// Process memory probe.
-mod probe {
-
-    #[derive(Clone, Copy, Debug)]
-    pub struct MemSample {
-        /// PrivateWorkingSetSize: private pages currently resident.
-        pub private_working_set: usize,
-        /// PrivateUsage: private committed bytes.
-        pub private_bytes: usize,
-        /// WorkingSetSize: all resident pages, including shared ones.
-        pub working_set: usize,
-    }
-
-    #[cfg(windows)]
-    pub fn sample() -> Option<MemSample> {
-        use std::mem::{size_of, zeroed};
-        use windows_sys::Win32::System::ProcessStatus::{
-            GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
-
-        // SAFETY: `counters` is a plain-old-data struct, zero-initialised, with `cb`
-        // set to its real size. GetProcessMemoryInfo only writes up to `cb` bytes,
-        // and PROCESS_MEMORY_COUNTERS_EX2 starts with the PROCESS_MEMORY_COUNTERS
-        // layout, so the pointer cast is the documented way to request the EX2 data.
-        unsafe {
-            let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = zeroed();
-            counters.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
-            let ok = GetProcessMemoryInfo(
-                GetCurrentProcess(),
-                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX2)
-                    .cast::<PROCESS_MEMORY_COUNTERS>(),
-                counters.cb,
-            );
-            if ok == 0 {
-                return None;
-            }
-            Some(MemSample {
-                private_working_set: counters.PrivateWorkingSetSize as usize,
-                private_bytes: counters.PrivateUsage as usize,
-                working_set: counters.WorkingSetSize as usize,
-            })
-        }
-    }
-
-    #[cfg(not(windows))]
-    pub fn sample() -> Option<MemSample> {
-        // Only the Windows probe exists for Phase 1A.
-        None
-    }
-}
-
 /// The demo scene: header, three buttons, and a panel of chips.
 mod scene {
 
@@ -529,6 +474,7 @@ mod scene {
                     ..Default::default()
                 };
                 let paint = PaintStyle {
+                    fill: true,
                     base,
                     hover: lighten(base, 40),
                     active: darken(base, 40),

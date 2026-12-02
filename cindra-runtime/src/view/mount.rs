@@ -25,8 +25,6 @@ pub(super) struct Live {
     pub reads: Vec<Vec<FieldIdx>>,
     /// For each binding, whether its class is currently on.
     pub class_on: Vec<bool>,
-    /// For each node, the text a `Text` binding last gave it.
-    pub texts: Vec<Option<String>>,
 }
 
 /// Builds the tree for an already validated module.
@@ -36,17 +34,29 @@ pub(super) fn mount(module: IrModule, size: (u32, u32)) -> Result<Live, MountErr
         interactive[event.node.0 as usize] = true;
     }
 
+    let mut text_bound = vec![false; module.nodes.len()];
+    for binding in &module.bindings {
+        if let Target::Text = binding.target {
+            text_bound[binding.node.0 as usize] = true;
+        }
+    }
+
     let mut tree: Option<UiTree> = None;
     let mut ids: Vec<NodeId> = Vec::with_capacity(module.nodes.len());
     let mut by_key = HashMap::new();
 
     for (position, node) in module.nodes.iter().enumerate() {
-        let kind = match node.content {
-            Content::Element { kind, .. } => kind,
+        let (kind, text) = match node.content {
+            Content::Element { kind, text } => (kind, text),
             Content::If { .. } => return Err(MountError::Unsupported("x-if")),
             Content::For { .. } => return Err(MountError::Unsupported("x-for")),
         };
         let resolved = style::resolve(&[&module.styles[node.style.0 as usize]]);
+        let is_leaf = node.end.0 as usize == position + 1;
+        let shows_text = text.is_some() || text_bound[position];
+        if shows_text && !is_leaf {
+            return Err(MountError::Unsupported("text on a node with children"));
+        }
         let spec = NodeSpec {
             key: node.key,
             kind,
@@ -54,6 +64,12 @@ pub(super) fn mount(module: IrModule, size: (u32, u32)) -> Result<Live, MountErr
             paint: resolved.paint,
             interactive: interactive[position],
             payload: position as u32,
+            // A node whose text comes from a binding starts with empty text, so it
+            // already has its style when the binding gives it something to show.
+            text: text
+                .map(|string| module.strings[string.0 as usize].clone())
+                .or_else(|| text_bound[position].then(String::new)),
+            text_style: resolved.text,
         };
 
         let id = match (&mut tree, node.parent) {
@@ -87,7 +103,6 @@ pub(super) fn mount(module: IrModule, size: (u32, u32)) -> Result<Live, MountErr
         by_key,
         class_bindings,
         class_on: vec![false; module.bindings.len()],
-        texts: vec![None; module.nodes.len()],
         reads,
         module,
     })

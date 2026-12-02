@@ -4,11 +4,12 @@
 
 use std::ops::Range;
 
+use parley::PositionedLayoutItem;
 use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape};
 use vello_cpu::peniko::Color;
-use vello_cpu::{Pixmap, RenderContext, Resources};
+use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
-use crate::ui::{IRect, NodeId, UiTree};
+use crate::ui::{IRect, NodeId, TextPaint, UiTree};
 
 pub const BAND_H: i32 = 64;
 
@@ -78,25 +79,30 @@ impl Painter {
                 if !n.abs_rect.intersects(&band) {
                     continue;
                 }
-                let [r, g, b8] = node_color(ui, id);
-                self.ctx.set_paint(Color::from_rgb8(r, g, b8));
                 let rc = &n.abs_rect;
-                if n.paint.radius > 0.0 {
-                    let rr = RoundedRect::new(
-                        rc.x0 as f64,
-                        rc.y0 as f64,
-                        rc.x1 as f64,
-                        rc.y1 as f64,
-                        n.paint.radius,
-                    );
-                    self.ctx.fill_path(&rr.to_path(0.1));
-                } else {
-                    self.ctx.fill_rect(&Rect::new(
-                        rc.x0 as f64,
-                        rc.y0 as f64,
-                        rc.x1 as f64,
-                        rc.y1 as f64,
-                    ));
+                if n.paint.fill {
+                    let [r, g, b8] = node_color(ui, id);
+                    self.ctx.set_paint(Color::from_rgb8(r, g, b8));
+                    if n.paint.radius > 0.0 {
+                        let rr = RoundedRect::new(
+                            rc.x0 as f64,
+                            rc.y0 as f64,
+                            rc.x1 as f64,
+                            rc.y1 as f64,
+                            n.paint.radius,
+                        );
+                        self.ctx.fill_path(&rr.to_path(0.1));
+                    } else {
+                        self.ctx.fill_rect(&Rect::new(
+                            rc.x0 as f64,
+                            rc.y0 as f64,
+                            rc.x1 as f64,
+                            rc.y1 as f64,
+                        ));
+                    }
+                }
+                if let Some(text) = ui.text_paint(id) {
+                    draw_text(&mut self.ctx, resources, &text, rc);
                 }
             }
             self.ctx.flush();
@@ -120,6 +126,38 @@ impl Painter {
             }
         }
         bands
+    }
+}
+
+/// Draws a node's text, starting inside its box. Text is not clipped to the box.
+fn draw_text(
+    ctx: &mut RenderContext,
+    resources: &mut Resources,
+    text: &TextPaint<'_>,
+    rect: &IRect,
+) {
+    let [r, g, b] = text.color;
+    ctx.set_paint(Color::from_rgb8(r, g, b));
+    let dx = rect.x0 as f32 + text.origin.0;
+    let dy = rect.y0 as f32 + text.origin.1;
+
+    for line in text.layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            let glyphs = run.positioned_glyphs().map(|glyph| Glyph {
+                id: glyph.id,
+                x: glyph.x + dx,
+                y: glyph.y + dy,
+            });
+            // A glyph that fails to draw is skipped; the rest of the text still shows.
+            let _ = ctx
+                .glyph_run(resources, run.run().font())
+                .font_size(run.run().font_size())
+                .hint(true)
+                .fill_glyphs(glyphs);
+        }
     }
 }
 

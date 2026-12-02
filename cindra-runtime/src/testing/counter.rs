@@ -4,7 +4,7 @@
 //! produce, so the runtime can be run and tested before either exists. It is a
 //! counter with a button that adds one, a button that opens a panel, a label
 //! showing the count, and the panel itself.
-//! 
+//!
 //! This will probably get removed in near future.
 
 use cindra_ir::*;
@@ -109,21 +109,22 @@ impl UiState for Counter {
     }
 }
 
-fn element(key: NodeKey, end: u32, style: u32) -> IrNode {
+fn element(key: NodeKey, end: u32, style: u32, text: Option<u32>) -> IrNode {
     IrNode {
         key,
         parent: Some(NodeIdx(0)),
         end: NodeIdx(end),
         content: Content::Element {
             kind: NodeKind::Box,
-            text: None,
+            text: text.map(StrIdx),
         },
         style: StyleIdx(style),
     }
 }
 
 /// The module: a column with the add button, the open button, the panel and the
-/// label, in that order.
+/// label, in that order. The buttons carry fixed text and the label shows the
+/// count.
 ///
 /// Positions: nodes 0 to 4 are the root, add, open, panel, label. Expression 0
 /// reads `open` and expression 1 reads `count`.
@@ -137,6 +138,8 @@ pub fn module() -> IrModule {
             Decl::Width(Length::Px(width)),
             Decl::Height(Length::Px(40.0)),
             Decl::FlexShrink(0.0),
+            Decl::Padding(Side::Left, 14.0),
+            Decl::Padding(Side::Top, 10.0),
             Decl::Background(Color(background)),
             Decl::Radius(8.0),
         ],
@@ -145,7 +148,7 @@ pub fn module() -> IrModule {
 
     IrModule {
         schema: Counter::table().schema_hash(),
-        strings: vec![],
+        strings: vec!["Add one".into(), "Toggle panel".into()],
         nodes: vec![
             IrNode {
                 key: NodeKey(1),
@@ -157,16 +160,18 @@ pub fn module() -> IrModule {
                 },
                 style: StyleIdx(0),
             },
-            element(ADD_BUTTON, 2, 1),
-            element(OPEN_BUTTON, 3, 2),
-            element(PANEL, 4, 3),
-            element(LABEL, 5, 4),
+            element(ADD_BUTTON, 2, 1, Some(0)),
+            element(OPEN_BUTTON, 3, 2, Some(1)),
+            element(PANEL, 4, 3, None),
+            element(LABEL, 5, 4, None),
         ],
         styles: vec![
             // 0: the root
             Style {
                 base: vec![
                     Decl::FlexDirection(FlexDirection::Column),
+                    // Children keep their own width instead of stretching.
+                    Decl::AlignItems(Align::Start),
                     Decl::Padding(Side::Top, 20.0),
                     Decl::Padding(Side::Left, 20.0),
                     Decl::Gap(10.0),
@@ -181,15 +186,16 @@ pub fn module() -> IrModule {
             // 3: the panel
             Style {
                 base: vec![
+                    Decl::Width(Length::Px(300.0)),
                     Decl::Height(Length::Px(100.0)),
                     Decl::FlexShrink(0.0),
                     Decl::Background(Color([0x16, 0x20, 0x2e])),
                 ],
                 variants: vec![],
             },
-            // 4: the label
+            // 4: the label, sized by its text
             Style {
-                base: vec![Decl::Height(Length::Px(30.0)), Decl::FlexShrink(0.0)],
+                base: vec![Decl::FontSize(28.0), Decl::FlexShrink(0.0)],
                 variants: vec![],
             },
             // 5: the add button's `:class` patch while the panel is open

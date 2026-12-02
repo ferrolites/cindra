@@ -1,15 +1,19 @@
 //! Node arena: a flat `Vec` of generational slots addressed by [`NodeId`], with a parallel
 //! `TaffyTree` that owns the layout.
 
-use taffy::{Display, Style, TaffyTree};
+use taffy::{AvailableSpace, Display, Size, Style, TaffyTree, compute_leaf_layout};
 
 use super::geometry::IRect;
+use super::text::{TextBlock, TextStyle, TextSystem};
 use super::{NodeId, NodeKey, NodeKind};
 
 pub type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaintStyle {
+    /// Whether the node paints a box at all. When false the colours are unused
+    /// and whatever is behind the node shows through; its text still draws.
+    pub fill: bool,
     pub base: Rgb,
     pub hover: Rgb,
     pub active: Rgb,
@@ -19,6 +23,7 @@ pub struct PaintStyle {
 impl PaintStyle {
     pub const fn flat(color: Rgb, radius: f64) -> Self {
         Self {
+            fill: true,
             base: color,
             hover: color,
             active: color,
@@ -37,6 +42,10 @@ pub struct NodeSpec {
     pub interactive: bool,
     /// Opaque to the runtime; the app uses it to map nodes to behaviour.
     pub payload: u32,
+    /// Text to show. A node with text must have no children.
+    pub text: Option<String>,
+    /// How the text looks. Ignored while there is no text.
+    pub text_style: TextStyle,
 }
 
 impl Default for NodeSpec {
@@ -48,6 +57,8 @@ impl Default for NodeSpec {
             paint: PaintStyle::default(),
             interactive: false,
             payload: 0,
+            text: None,
+            text_style: TextStyle::default(),
         }
     }
 }
@@ -63,6 +74,7 @@ pub struct Node {
     pub visible: bool,
     pub payload: u32,
     pub(crate) taffy: taffy::NodeId,
+    pub(crate) text: Option<TextBlock>,
     shown_display: Display,
 }
 
@@ -73,7 +85,9 @@ struct Slot {
 
 pub(crate) struct Arena {
     slots: Vec<Slot>,
-    pub(crate) taffy: TaffyTree<()>,
+    /// Each Taffy node carries the position of its slot, which is how the
+    /// measure callback finds the node's text.
+    pub(crate) taffy: TaffyTree<u32>,
     free: Vec<u32>,
 }
 
@@ -119,7 +133,14 @@ impl Arena {
         // Check the parent before creating anything, so a stale one leaks nothing.
         let parent_taffy = parent.map(|p| self.node(p).taffy);
         let shown_display = spec.style.display;
-        let t = self.taffy.new_leaf(spec.style).expect("taffy leaf");
+        // The Taffy node is told which slot it belongs to, so the slot is chosen
+        // first.
+        let index = self.free.pop().unwrap_or(self.slots.len() as u32);
+        let t = self
+            .taffy
+            .new_leaf_with_context(spec.style, index)
+            .expect("taffy leaf");
+        let text = spec.text.map(|text| TextBlock::new(&text, spec.text_style));
         let node = Node {
             key: spec.key,
             kind: spec.kind,
@@ -131,28 +152,20 @@ impl Arena {
             visible: true,
             payload: spec.payload,
             taffy: t,
+            text,
             shown_display,
         };
-        let id = match self.free.pop() {
-            Some(index) => {
-                let slot = &mut self.slots[index as usize];
-                slot.node = Some(node);
-
-                NodeId {
-                    index,
-                    generation: slot.generation,
-                }
-            }
-            None => {
-                self.slots.push(Slot {
-                    generation: 0,
-                    node: Some(node),
-                });
-                NodeId {
-                    index: self.slots.len() as u32 - 1,
-                    generation: 0,
-                }
-            }
+        if index as usize == self.slots.len() {
+            self.slots.push(Slot {
+                generation: 0,
+                node: Some(node),
+            });
+        } else {
+            self.slots[index as usize].node = Some(node);
+        }
+        let id = NodeId {
+            index,
+            generation: self.slots[index as usize].generation,
         };
         if let (Some(p), Some(pt)) = (parent, parent_taffy) {
             self.taffy.add_child(pt, t).expect("taffy add_child");
@@ -191,6 +204,35 @@ impl Arena {
         let mut style = self.taffy.style(t).expect("style").clone();
         style.display = if visible { shown } else { Display::None };
         self.taffy.set_style(t, style).expect("set_style");
+    }
+
+    /// Lays the whole tree out. Text nodes are sized by asking their text.
+    pub fn compute_layout(
+        &mut self,
+        root: taffy::NodeId,
+        space: Size<AvailableSpace>,
+        mut text: Option<&mut TextSystem>,
+    ) {
+        let slots = &mut self.slots;
+        self.taffy
+            .compute_layout_with_measure(root, space, |inputs, _node, context, style| {
+                compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| {
+                        let block = context
+                            .and_then(|slot| slots.get_mut(*slot as usize))
+                            .and_then(|slot| slot.node.as_mut())
+                            .and_then(|node| node.text.as_mut());
+                        match (block, text.as_deref_mut()) {
+                            (Some(block), Some(system)) => block.measure(system, known, available),
+                            _ => Size::ZERO,
+                        }
+                    },
+                )
+            })
+            .expect("compute_layout");
     }
 
     /// Replaces a node's layout style. A hidden node stays hidden, and shows

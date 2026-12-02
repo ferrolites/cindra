@@ -44,6 +44,15 @@ impl MemorySurface {
         *self = Self::new(width, height);
     }
 
+    /// The picture as `r, g, b, a` bytes, row after row, for writing an image.
+    pub fn to_rgba(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.pixels.len() * 4);
+        for pixel in &self.pixels {
+            bytes.extend([(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8, 255]);
+        }
+        bytes
+    }
+
     /// The colour at a pixel as `[r, g, b]`.
     pub fn rgb(&self, x: u32, y: u32) -> [u8; 3] {
         let pixel = self.pixels[(y * self.width + x) as usize];
@@ -201,9 +210,10 @@ mod tests {
         assert_eq!(ui.app().count, 1);
         assert_eq!(ui.text(LABEL), Some("1"));
         assert!(update.errors.is_empty());
-        // Only the label reads `count`, and showing new text moves nothing.
+        // Only the label reads `count`. New text can change its size, so layout
+        // runs once.
         assert_eq!(update.work.bindings_run, 1);
-        assert_eq!(update.work.layouts, 0);
+        assert_eq!(update.work.layouts, 1);
     }
 
     #[test]
@@ -215,7 +225,7 @@ mod tests {
         assert_eq!(rect(&ui, PANEL).y0, 120);
         assert_eq!(rect(&ui, LABEL).y0, 230);
         assert_eq!(ui.surface().rgb(80, 40), ADD_OPEN);
-        
+
         assert_eq!(update.work.bindings_run, 2);
         assert_eq!(update.work.layouts, 1);
 
@@ -244,7 +254,7 @@ mod tests {
         let update = ui.resize(1000, 700).clone();
 
         assert_eq!(update.work.layouts, 1);
-        assert_eq!(rect(&ui, LABEL).x1, 1000);
+        assert_eq!(rect(&ui, NodeKey(1)).x1, 1000, "the root fills the window");
         assert_eq!(ui.surface().rgb(900, 650), [0x0b, 0x0f, 0x14]);
     }
 
@@ -324,5 +334,72 @@ mod tests {
         assert_eq!(rect(&ui, ADD_BUTTON), IRect::new(20, 20, 140, 60));
         ui.click(ADD_BUTTON);
         assert_eq!(ui.app().count, 2, "still wired to the app");
+    }
+    /// How many pixels in `area` are light, as white text is on these dark boxes.
+    fn light_pixels(ui: &Headless<Counter>, area: IRect) -> usize {
+        let mut count = 0;
+        for y in area.y0..area.y1 {
+            for x in area.x0..area.x1 {
+                if ui
+                    .surface()
+                    .rgb(x as u32, y as u32)
+                    .iter()
+                    .all(|c| *c > 160)
+                {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    /// Every pixel in `area`, to compare before and after a change.
+    fn pixels_in(ui: &Headless<Counter>, area: IRect) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        for y in area.y0..area.y1 {
+            for x in area.x0..area.x1 {
+                out.push(ui.surface().rgb(x as u32, y as u32));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn text_is_drawn_where_the_module_says() {
+        let ui = app();
+        // Fixed text on both buttons, and the count in the label.
+        assert!(light_pixels(&ui, rect(&ui, ADD_BUTTON)) > 20);
+        assert!(light_pixels(&ui, rect(&ui, OPEN_BUTTON)) > 20);
+        assert!(light_pixels(&ui, rect(&ui, LABEL)) > 5);
+        // And nowhere else.
+        assert_eq!(light_pixels(&ui, IRect::new(500, 300, 780, 580)), 0);
+        assert_eq!(ui.text(ADD_BUTTON), Some("Add one"));
+    }
+
+    #[test]
+    fn a_label_is_as_big_as_its_text() {
+        let mut ui = app();
+        let before = rect(&ui, LABEL);
+        // 28 pixel text: a line is taller than the font size and shorter than
+        // twice it.
+        assert!((28..56).contains(&before.height()), "{before:?}");
+        assert!(before.width() > 0 && before.width() < 60, "{before:?}");
+
+        for _ in 0..12 {
+            ui.click(ADD_BUTTON);
+        }
+        assert_eq!(ui.text(LABEL), Some("12"));
+        assert!(rect(&ui, LABEL).width() > before.width());
+    }
+
+    #[test]
+    fn new_text_repaints_the_label() {
+        let mut ui = app();
+        let area = rect(&ui, LABEL);
+        let zero = pixels_in(&ui, area);
+
+        let update = ui.click(ADD_BUTTON).clone();
+        assert_ne!(pixels_in(&ui, area), zero, "the 1 looks unlike the 0");
+        assert!(update.damage.expect("damage").intersects(&area));
     }
 }

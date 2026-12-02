@@ -59,8 +59,9 @@
 //!
 //! # Not built yet
 //!
-//! `x-if` and `x-for` (a module using them is refused), text, `Tracked`, `Ctx`,
-//! and a field-to-bindings index in place of the scan in `view::bindings`.
+//! `x-if` and `x-for` (a module using them is refused), text editing, choosing a
+//! font family, clipping text to its box, scrolling, `Tracked`, `Ctx`, and a
+//! field-to-bindings index in place of the scan in `view::bindings`.
 
 pub mod platform;
 pub mod render;

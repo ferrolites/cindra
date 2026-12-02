@@ -249,10 +249,10 @@ impl<S: UiState> View<S> {
         Some(self.live.tree.node(self.live.ids[position.0 as usize]))
     }
 
-    /// The text a `Text` binding last gave a node.
+    /// The text a node shows, whether it came from the module or a binding.
     pub fn text(&self, key: NodeKey) -> Option<&str> {
         let position = self.live.by_key.get(&key)?;
-        self.live.texts[position.0 as usize].as_deref()
+        self.live.tree.text(self.live.ids[position.0 as usize])
     }
 
     /// Runs the actions bound to a click on `clicked`, then what they changed.

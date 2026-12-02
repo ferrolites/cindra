@@ -1,4 +1,4 @@
-//! A small retained UI: node arena + Taffy layout + hit-testing + damage.
+//! A small retained UI: node arena + Taffy layout + text + hit-testing + damage.
 //!
 //! [`UiTree`] holds only generic state. Application behaviour stays in the app:
 //! each node carries an opaque `payload`, and [`UiTree::release`] returns the
@@ -9,14 +9,17 @@ mod damage;
 mod geometry;
 mod input;
 mod layout;
+mod text;
 
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
-/// Only boxes are drawn so far; text and scrolling come later.
+/// Boxes and text are drawn so far; scrolling comes later.
 pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
 use taffy::{Dimension, Size, style_helpers::length};
+use text::TextSystem;
+pub use text::{DEFAULT_FAMILIES, DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, TextPaint, TextStyle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
@@ -47,12 +50,15 @@ pub struct UiTree {
     active: Option<NodeId>,
     cursor: Option<(i32, i32)>,
     pub stats: Stats,
+    /// Made when text is first used, since fonts are not free.
+    text_system: Option<TextSystem>,
 }
 
 impl UiTree {
     /// Create a UI whose root fills a window of `size` pixels.
     pub fn new(mut root: NodeSpec, size: (u32, u32)) -> Self {
         root.style.size = window_size(size.0, size.1);
+        let has_text = root.text.is_some();
         let mut arena = Arena::new();
         let root = arena.add(None, root);
         Self {
@@ -65,6 +71,7 @@ impl UiTree {
             active: None,
             cursor: None,
             stats: Stats::default(),
+            text_system: has_text.then(TextSystem::new),
         }
     }
 
@@ -110,7 +117,56 @@ impl UiTree {
     /// Append a new node as the last child of `parent`.
     pub fn add(&mut self, parent: NodeId, spec: NodeSpec) -> NodeId {
         self.layout_dirty = true;
+        if spec.text.is_some() {
+            self.text_system.get_or_insert_with(TextSystem::new);
+        }
         self.arena.add(Some(parent), spec)
+    }
+
+    /// Sets a node's text, making it a text node if it was not one. A node with
+    /// text must have no children.
+    pub fn set_text(&mut self, id: NodeId, text: &str) {
+        self.text_system.get_or_insert_with(TextSystem::new);
+        let node = self.arena.node_mut(id);
+        let changed = match node.text.as_mut() {
+            Some(block) => block.set_content(text),
+            None => {
+                node.text = Some(text::TextBlock::new(text, TextStyle::default()));
+                true
+            }
+        };
+        if changed {
+            self.text_changed(id);
+        }
+    }
+
+    /// Changes how a node's text looks. Does nothing for a node with no text.
+    pub fn set_text_style(&mut self, id: NodeId, style: TextStyle) {
+        let node = self.arena.node_mut(id);
+        if node.text.as_mut().is_some_and(|b| b.set_style(style)) {
+            self.text_changed(id);
+        }
+    }
+
+    /// A node's text, if it has any.
+    pub fn text(&self, id: NodeId) -> Option<&str> {
+        self.arena.node(id).text.as_ref().map(|b| b.content())
+    }
+
+    /// A node's shaped text, ready to draw. `None` for a node with no text, or
+    /// before the first layout.
+    pub fn text_paint(&self, id: NodeId) -> Option<TextPaint<'_>> {
+        self.arena.node(id).text.as_ref()?.paint()
+    }
+
+    /// New text means a new size and new pixels.
+    fn text_changed(&mut self, id: NodeId) {
+        let node = self.arena.node(id);
+        let (taffy, rect) = (node.taffy, node.abs_rect);
+        // Taffy remembers measurements, so it has to be told this one is stale.
+        self.arena.taffy.mark_dirty(taffy).expect("mark_dirty");
+        self.damage.add(rect);
+        self.layout_dirty = true;
     }
 
     /// Remove a leaf node. Its id stays invalid, even once the slot is reused.

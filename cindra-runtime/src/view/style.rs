@@ -4,26 +4,30 @@
 //! `:class` patches that are switched on, each overriding the last. Resolving them
 //! gives a layout style for Taffy and a paint style for the painter.
 //!
-//! Limits for now: nothing is transparent, so a box with no background paints
-//! black; `TextColor` is ignored because nothing draws text; and variants
-//! (`hover:`, `active:`) can change paint only, never layout.
+//! A box with no background declared paints nothing, so what is behind it shows
+//! through. Variants (`hover:`, `active:`) can change a box's background but not
+//! its layout or its text; a variant background needs a base background too,
+//! or the box is the wrong colour until the variant applies.
 
 use cindra_ir::{Align, Decl, Display, Distribute, FlexDirection, Length, Side, State, Style};
 use taffy::style_helpers::{auto, length, percent};
 
-use crate::ui::{PaintStyle, Rgb};
+use crate::ui::{PaintStyle, Rgb, TextStyle};
 
 /// A style turned into what the tree takes.
 pub(crate) struct Resolved {
     pub layout: taffy::Style,
     pub paint: PaintStyle,
+    pub text: TextStyle,
 }
 
 /// The paint settings found so far while applying declarations.
 #[derive(Clone, Copy, Default)]
 struct Paint {
-    background: Rgb,
+    /// `None` until a background is declared: the box is then not painted.
+    background: Option<Rgb>,
     radius: f32,
+    text: TextStyle,
 }
 
 /// Applies `layers` in order, later ones overriding earlier ones.
@@ -41,11 +45,14 @@ pub(crate) fn resolve(layers: &[&Style]) -> Resolved {
     Resolved {
         layout,
         paint: PaintStyle {
-            base: base.background,
-            hover: hover.background,
-            active: active.background,
+            // A background that only a variant gives still makes a box.
+            fill: active.background.is_some(),
+            base: base.background.unwrap_or_default(),
+            hover: hover.background.unwrap_or_default(),
+            active: active.background.unwrap_or_default(),
             radius: f64::from(base.radius),
         },
+        text: base.text,
     }
 }
 
@@ -102,9 +109,10 @@ fn apply(decl: &Decl, style: &mut taffy::Style, paint: &mut Paint) {
         Decl::AlignItems(a) => style.align_items = align_items(a),
         Decl::AlignContent(d) => style.align_content = distribute(d),
         Decl::JustifyContent(d) => style.justify_content = distribute(d),
-        Decl::Background(color) => paint.background = color.0,
+        Decl::Background(color) => paint.background = Some(color.0),
         Decl::Radius(px) => paint.radius = px,
-        Decl::TextColor(_) => {}
+        Decl::TextColor(color) => paint.text.color = color.0,
+        Decl::FontSize(px) => paint.text.size = px,
     }
 }
 
@@ -222,5 +230,25 @@ mod tests {
     fn percent_is_a_whole_number_in_the_ir_and_a_fraction_in_taffy() {
         let own = style(vec![Decl::Width(Length::Percent(50.0))]);
         assert_eq!(resolve(&[&own]).layout.size.width, percent(0.5));
+    }
+    #[test]
+    fn no_background_means_nothing_is_painted() {
+        let plain = style(vec![Decl::Width(Length::Px(10.0))]);
+        assert!(!resolve(&[&plain]).paint.fill);
+
+        let coloured = style(vec![Decl::Background(Color([1, 2, 3]))]);
+        assert!(resolve(&[&coloured]).paint.fill);
+    }
+
+    #[test]
+    fn font_size_and_text_colour_reach_the_text_style() {
+        let own = style(vec![
+            Decl::FontSize(28.0),
+            Decl::TextColor(Color([9, 8, 7])),
+        ]);
+        let text = resolve(&[&own]).text;
+        assert_eq!(text.size, 28.0);
+        assert_eq!(text.color, [9, 8, 7]);
+        assert_eq!(resolve(&[&style(vec![])]).text, TextStyle::default());
     }
 }

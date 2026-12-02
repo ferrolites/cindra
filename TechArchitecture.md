@@ -266,7 +266,7 @@ Do **not** create all 6 crates on day one. Follow the Phase 1 validation gate st
    * `bindings`: mount, apply, route clicks, re-run only what depends on changed fields.
    * Example `cindra-runtime/examples/ir_counter.rs`: a button, an `x-show` panel and a class toggle.
 
-   **Done when** the example works, an unrelated field change re-evaluates nothing, swapping in a slightly different module keeps app state and unchanged node keys, and idle behaviour and memory are no worse than `examples/demo.rs`. `x-if` and `x-for` are expressible in the IR but return a "not supported" error for now. `x-text` values are stored and tested but not drawn. A hand-built module containing both `x-if` and `x-for` must still validate and survive the `postcard` round-trip.
+   **Done when** the example works, an unrelated field change re-evaluates nothing, swapping in a slightly different module keeps app state and unchanged node keys, and idle behaviour and memory are no worse than `examples/demo.rs`. `x-if` and `x-for` are expressible in the IR but return a "not supported" error for now. `x-text` values and static text are shaped and drawn (system fonts, default family list `Arial, Helvetica, sans-serif`); text nodes must be leaves. A hand-built module containing both `x-if` and `x-for` must still validate and survive the `postcard` round-trip.
 
    **Then, in order:**
    * Run `x-if`: mount and unmount one subtree, testing generational IDs, hover/focus cleanup and dependency subscriptions.
@@ -280,3 +280,45 @@ Do **not** create all 6 crates on day one. Follow the Phase 1 validation gate st
    * AccessKit tree + Narrator/NVDA sanity pass.
 4. **Step 4 — Macros, Compiler & Hot Reload (`cindra-macros` -> `cindra-compiler` -> `cindra-cli`):**  
    Wire `#[derive(UiState)]` + `SchemaHash`, build the HTML/CSS subset compiler + `subset.txt`, verify $< 100\text{ ms}$ disk hot-reload preserving focus/input text, and run the 16/20 LLM first-pass test.
+
+---
+
+## 6. Measurements & Decisions
+
+### 6.1 Cost of text (2026-12-02)
+
+**Question:** how much private memory does the text stack add, and does asking for one named system font avoid loading all of them?
+
+**Method:** `cindra-runtime/examples/text_spike.rs`, a windowless release build on Windows 11 (716 files in the system fonts folder). It prints private working set after each step. Three runs of each variant agreed to within 0.1 MB.
+
+| Step | A. System fonts on, ask for Arial | B. System fonts off, font from a path |
+| --- | --- | --- |
+| Process start | 0.6 MB | 0.6 MB |
+| Font context created | 0.9 | 0.7 |
+| Shaped "Hello, Cindra" and ~1,000 Latin characters | 1.1 | 0.8 |
+| Shaped CJK text | 1.1 | 0.8 |
+| 800×400 render context and pixmap | 2.3 | 2.1 |
+| Drew all three | 3.0 | 2.6 |
+| Dropped layouts and render state | 1.3 | 1.0 |
+
+The pixmap alone accounts for about 1.3 MB (800 × 400 × 4 bytes). Without it, text costs about **1.0 MB with system fonts and 0.7 MB from a path**.
+
+**Caveats**
+- One font, one size, about 100 distinct glyphs. The glyph cache grows with each size and style and with large scripts; its growth is not yet measured.
+- In B the CJK characters have no font and draw as missing glyphs, so B did less work there. A did the real fallback.
+- System fonts add about 2.5 MB of shared, file-backed memory. Private working set excludes it; plain working set shows it.
+- The first run after a build took about 40 ms to shape the first line with system fonts (later runs about 3 ms); cold start was not measured properly.
+- No window, so these are increments, not an app's total. The retained-UI demo reads about 10.4 MB private working set.
+- Parley's `complex-scripts` feature was not enabled and not measured.
+
+**In a real window (2026-12-02):** `examples/ir_counter.rs -- 1080p`, an IR-driven app with two button labels and a live count, reads **10.7 MB** private working set about a second after opening, against 10.4 MB for the text-free retained-UI demo at the same size. Text added about 0.3 MB there. At 480×360 the same app reads 3.1 MB: the window's frame buffer (width × height × 4 bytes) is the largest single cost.
+
+### 6.2 Font policy (decided)
+
+- System fonts are never loaded wholesale. `fontique` lists family names once and reads a family's font data only when it is asked for; a character the font lacks asks DirectWrite for one fallback family.
+- The default `font-family` is `Arial, Helvetica, sans-serif`, resolved through the system. A declared `@font-face` with a path comes first in the list. In dev the file is read from disk; in release the compiler embeds it.
+- Open: how a character no listed font has is handled, and whether the IR's font entry needs room for subsetting.
+
+### 6.3 Memory budget (open)
+
+`TechSpecs.md` section 10 puts 25 MB on the whole Phase 1 slice, which includes text input and a 10,000-row list. The intent is a bare hello-world app at or below 25 MB, with memory beyond that following what is on screen and every cache bounded. The spec's wording has not been changed yet.

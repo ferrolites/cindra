@@ -47,7 +47,7 @@ impl<S: UiState> View<S> {
 
         match (bound.target, value) {
             (_, Err(error)) => update.errors.push(error),
-            (Target::Text, Ok(value)) => self.live.texts[node] = Some(value.to_string()),
+            (Target::Text, Ok(value)) => self.live.tree.set_text(id, &value.to_string()),
             (Target::Show, Ok(value)) => match as_bool(&value) {
                 Ok(visible) => self.live.tree.set_visible(id, visible),
                 Err(error) => update.errors.push(error),
@@ -79,6 +79,7 @@ impl<S: UiState> View<S> {
         let id = live.ids[node];
         live.tree.set_style(id, resolved.layout);
         live.tree.set_paint(id, resolved.paint);
+        live.tree.set_text_style(id, resolved.text);
     }
 }
 
