@@ -26,7 +26,7 @@ So Cindra takes the parts of the web that are nice to write and leaves the rest.
 
 ## What it should look like
 
-This is the goal, **not something that runs today**:
+This is the goal
 
 ```html
 <main class="p-6 flex flex-col gap-4">

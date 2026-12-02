@@ -1,7 +1,7 @@
 //! A small retained UI: node arena + Taffy layout + hit-testing + damage.
 //!
-//! [`UiCore`] holds only generic state. Application behaviour stays in the app:
-//! each node carries an opaque `payload`, and [`UiCore::release`] returns the
+//! [`UiTree`] holds only generic state. Application behaviour stays in the app:
+//! each node carries an opaque `payload`, and [`UiTree::release`] returns the
 //! clicked node so the app can map it to an action.
 
 mod arena;
@@ -9,7 +9,6 @@ mod damage;
 mod geometry;
 mod input;
 mod layout;
-mod paint;
 
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
@@ -17,7 +16,6 @@ pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
 pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
-pub use paint::{BAND_H, Painter, band_range};
 use taffy::{Dimension, Size, style_helpers::length};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,7 +37,7 @@ pub struct Stats {
 }
 
 /// The retained UI tree plus its layout, input and damage state.
-pub struct UiCore {
+pub struct UiTree {
     arena: Arena,
     root: NodeId,
     size: (u32, u32),
@@ -51,7 +49,7 @@ pub struct UiCore {
     pub stats: Stats,
 }
 
-impl UiCore {
+impl UiTree {
     /// Create a UI whose root fills a window of `size` pixels.
     pub fn new(mut root: NodeSpec, size: (u32, u32)) -> Self {
         root.style.size = window_size(size.0, size.1);
@@ -98,6 +96,12 @@ impl UiCore {
         self.active
     }
 
+    /// Fills `out` with the visible nodes, parents before children and siblings
+    /// in order: the order to paint them in.
+    pub fn paint_order(&self, out: &mut Vec<NodeId>) {
+        self.arena.paint_order(self.root, out);
+    }
+
     /// Anything that needs a redraw?
     pub fn is_dirty(&self) -> bool {
         self.layout_dirty || !self.damage.is_empty()
@@ -128,6 +132,19 @@ impl UiCore {
             n.paint = paint;
             let rect = n.abs_rect;
             self.damage.add(rect);
+        }
+    }
+
+    /// Replaces a node's layout style and lays the tree out again. The root
+    /// always keeps the window's size.
+    pub fn set_style(&mut self, id: NodeId, mut style: taffy::Style) {
+        if id == self.root {
+            style.size = window_size(self.size.0, self.size.1);
+        }
+        if self.arena.set_style(id, style) {
+            let rect = self.arena.node(id).abs_rect;
+            self.damage.add(rect);
+            self.layout_dirty = true;
         }
     }
 
@@ -183,8 +200,8 @@ mod tests {
     }
 
     /// Root row with two 20x20 buttons side by side.
-    fn two_buttons() -> (UiCore, NodeId, NodeId) {
-        let mut ui = UiCore::new(NodeSpec::default(), (100, 100));
+    fn two_buttons() -> (UiTree, NodeId, NodeId) {
+        let mut ui = UiTree::new(NodeSpec::default(), (100, 100));
         let a = ui.add(ui.root(), button());
         let b = ui.add(ui.root(), button());
         ui.run_layout();

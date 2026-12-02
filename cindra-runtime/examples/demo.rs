@@ -13,7 +13,8 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;
 
-use cindra_runtime::ui::{IRect, Painter};
+use cindra_runtime::render::Painter;
+use cindra_runtime::ui::IRect;
 use scene::Scene;
 use softbuffer::{Context, Rect as DamageRect, Surface};
 use vello_cpu::Resources;
@@ -77,7 +78,7 @@ impl App {
         };
         let ui_stats = match &self.scene {
             Some(scene) => {
-                let s = scene.core.stats;
+                let s = scene.tree.stats;
                 format!(
                     " layouts={} paints={} bands={} damaged_px={} last_paint={:.2}ms last_present={:.2}ms",
                     s.layouts, s.paints, s.bands, s.damaged_px, s.last_paint_ms, s.last_present_ms
@@ -106,7 +107,7 @@ impl App {
         let (Some(scene), Some(surface)) = (self.scene.as_mut(), self.surface.as_mut()) else {
             return;
         };
-        let ui = &mut scene.core;
+        let ui = &mut scene.tree;
 
         let t0 = Instant::now();
         ui.run_layout();
@@ -184,7 +185,7 @@ impl App {
 
     /// Request a redraw if the scene has anything dirty.
     fn kick(&self) {
-        if self.scene.as_ref().is_some_and(|s| s.core.is_dirty()) {
+        if self.scene.as_ref().is_some_and(|s| s.tree.is_dirty()) {
             self.request_redraw();
         }
     }
@@ -247,7 +248,7 @@ impl ApplicationHandler for App {
                 }
                 self.needs_full = true;
                 if let Some(scene) = self.scene.as_mut() {
-                    scene.core.resize(size.width, size.height);
+                    scene.tree.resize(size.width, size.height);
                 }
                 self.request_redraw();
             }
@@ -257,13 +258,13 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(scene) = self.scene.as_mut() {
                     let (x, y) = (position.x.floor() as i32, position.y.floor() as i32);
-                    scene.core.cursor_moved(x, y);
+                    scene.tree.cursor_moved(x, y);
                     self.kick();
                 }
             }
             WindowEvent::CursorLeft { .. } => {
                 if let Some(scene) = self.scene.as_mut() {
-                    scene.core.cursor_left();
+                    scene.tree.cursor_left();
                     self.kick();
                 }
             }
@@ -274,7 +275,7 @@ impl ApplicationHandler for App {
             } => {
                 if let Some(scene) = self.scene.as_mut() {
                     match state {
-                        ElementState::Pressed => scene.core.press(),
+                        ElementState::Pressed => scene.tree.press(),
                         ElementState::Released => scene.release(),
                     }
                     self.kick();
@@ -389,7 +390,7 @@ mod probe {
 mod scene {
 
     use cindra_runtime::taffy::prelude::*;
-    use cindra_runtime::ui::{NodeId, NodeKey, NodeSpec, PaintStyle, Rgb, UiCore};
+    use cindra_runtime::ui::{NodeId, NodeKey, NodeSpec, PaintStyle, Rgb, UiTree};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Action {
@@ -466,9 +467,9 @@ mod scene {
         }
     }
 
-    /// The app side of the demo: a generic [`UiCore`] plus what its nodes mean.
+    /// The app side of the demo: a generic [`UiTree`] plus what its nodes mean.
     pub struct Scene {
-        pub core: UiCore,
+        pub tree: UiTree,
         pub panel: NodeId,
         pub chips: Vec<NodeId>,
         panel_alt: bool,
@@ -488,8 +489,8 @@ mod scene {
                 },
                 PaintStyle::flat(ROOT_BG, 0.0),
             );
-            let mut core = UiCore::new(root_spec, size);
-            let root = core.root();
+            let mut tree = UiTree::new(root_spec, size);
+            let root = tree.root();
 
             let header = Style {
                 size: Size {
@@ -499,7 +500,7 @@ mod scene {
                 flex_shrink: 0.0,
                 ..Default::default()
             };
-            core.add(root, spec(&mut key, header, PaintStyle::flat(HEADER, 12.0)));
+            tree.add(root, spec(&mut key, header, PaintStyle::flat(HEADER, 12.0)));
 
             // Layout-only container for the buttons; painted as the root colour.
             let row_style = Style {
@@ -512,7 +513,7 @@ mod scene {
                 flex_shrink: 0.0,
                 ..Default::default()
             };
-            let row = core.add(
+            let row = tree.add(
                 root,
                 spec(&mut key, row_style, PaintStyle::flat(ROOT_BG, 0.0)),
             );
@@ -538,7 +539,7 @@ mod scene {
                     payload: action.payload(),
                     ..spec(&mut key, style, paint)
                 };
-                core.add(row, button);
+                tree.add(row, button);
             }
 
             let panel_style = Style {
@@ -555,13 +556,13 @@ mod scene {
                 gap: gap(8.0),
                 ..Default::default()
             };
-            let panel = core.add(
+            let panel = tree.add(
                 root,
                 spec(&mut key, panel_style, PaintStyle::flat(PANEL_A, 12.0)),
             );
 
             let mut scene = Self {
-                core,
+                tree,
                 panel,
                 chips: Vec::new(),
                 panel_alt: false,
@@ -575,10 +576,10 @@ mod scene {
 
         /// Forward a mouse release and run the clicked button's action.
         pub fn release(&mut self) {
-            let Some(id) = self.core.release() else {
+            let Some(id) = self.tree.release() else {
                 return;
             };
-            if let Some(action) = Action::from_payload(self.core.node(id).payload) {
+            if let Some(action) = Action::from_payload(self.tree.node(id).payload) {
                 self.run_action(action);
             }
         }
@@ -588,7 +589,7 @@ mod scene {
                 Action::TogglePanel => {
                     self.panel_alt = !self.panel_alt;
                     let c = if self.panel_alt { PANEL_B } else { PANEL_A };
-                    self.core.set_paint(self.panel, PaintStyle::flat(c, 12.0));
+                    self.tree.set_paint(self.panel, PaintStyle::flat(c, 12.0));
                 }
                 Action::AddChip => self.add_chip(),
                 Action::RemoveChip => self.remove_chip(),
@@ -606,13 +607,13 @@ mod scene {
                 ..Default::default()
             };
             let chip = spec(&mut self.next_key, style, PaintStyle::flat(c, 8.0));
-            let id = self.core.add(self.panel, chip);
+            let id = self.tree.add(self.panel, chip);
             self.chips.push(id);
         }
 
         pub fn remove_chip(&mut self) {
             if let Some(id) = self.chips.pop() {
-                self.core.remove(id);
+                self.tree.remove(id);
             }
         }
     }
@@ -623,21 +624,21 @@ mod scene {
         use cindra_runtime::ui::IRect;
 
         fn rect(ui: &Scene, id: NodeId) -> IRect {
-            ui.core.node(id).abs_rect
+            ui.tree.node(id).abs_rect
         }
 
         fn children(ui: &Scene, id: NodeId) -> Vec<NodeId> {
-            ui.core.node(id).children.clone()
+            ui.tree.node(id).children.clone()
         }
 
         #[test]
         fn demo_layout_rects() {
             let mut ui = Scene::demo((1280, 720));
-            assert!(ui.core.run_layout());
-            assert!(!ui.core.run_layout(), "second run is a no-op");
+            assert!(ui.tree.run_layout());
+            assert!(!ui.tree.run_layout(), "second run is a no-op");
 
-            assert_eq!(rect(&ui, ui.core.root()), IRect::new(0, 0, 1280, 720));
-            let kids = children(&ui, ui.core.root());
+            assert_eq!(rect(&ui, ui.tree.root()), IRect::new(0, 0, 1280, 720));
+            let kids = children(&ui, ui.tree.root());
             assert_eq!(rect(&ui, kids[0]), IRect::new(24, 24, 1256, 80)); // header
             assert_eq!(rect(&ui, kids[1]), IRect::new(24, 96, 1256, 144)); // button row
             // flex_grow panel fills the rest, down to the bottom padding.
@@ -659,7 +660,7 @@ mod scene {
             for _ in 0..12 {
                 ui.add_chip(); // 24 total; 21 fit per row at this width
             }
-            ui.core.run_layout();
+            ui.tree.run_layout();
             let first = rect(&ui, ui.chips[0]);
             let last_in_row = rect(&ui, ui.chips[20]);
             let wrapped = rect(&ui, ui.chips[21]);
@@ -667,72 +668,72 @@ mod scene {
             assert_eq!(wrapped.x0, first.x0);
             assert_eq!(wrapped.y0, first.y0 + 32 + 8);
 
-            ui.core.resize(1280, 900);
-            assert!(ui.core.run_layout());
+            ui.tree.resize(1280, 900);
+            assert!(ui.tree.run_layout());
             assert_eq!(rect(&ui, ui.panel).y1, 900 - 24);
 
             // Narrower window reflows: fewer chips per row.
-            ui.core.resize(640, 900);
-            ui.core.run_layout();
+            ui.tree.resize(640, 900);
+            ui.tree.run_layout();
             assert!(rect(&ui, ui.chips[23]).y0 > wrapped.y0);
         }
 
         #[test]
         fn add_remove_chip_damage_and_hover() {
             let mut ui = Scene::demo((1280, 720));
-            ui.core.run_layout();
-            ui.core.damage.take(ui.core.size());
+            ui.tree.run_layout();
+            ui.tree.damage.take(ui.tree.size());
 
             ui.add_chip();
-            assert!(ui.core.is_dirty());
-            ui.core.run_layout();
+            assert!(ui.tree.is_dirty());
+            ui.tree.run_layout();
             let d = ui
-                .core
+                .tree
                 .damage
-                .take(ui.core.size())
+                .take(ui.tree.size())
                 .expect("damage after add");
             assert!(d.intersects(&rect(&ui, *ui.chips.last().unwrap())));
 
             let removed = rect(&ui, *ui.chips.last().unwrap());
             ui.remove_chip();
-            ui.core.run_layout();
+            ui.tree.run_layout();
             let d = ui
-                .core
+                .tree
                 .damage
-                .take(ui.core.size())
+                .take(ui.tree.size())
                 .expect("damage after remove");
             assert!(d.intersects(&removed));
 
             // Hover over a button damages exactly that button (+pad).
-            let row = children(&ui, ui.core.root())[1];
+            let row = children(&ui, ui.tree.root())[1];
             let btn = children(&ui, row)[0];
             let r = rect(&ui, btn);
-            ui.core.cursor_moved(r.x0 + 5, r.y0 + 5);
-            assert_eq!(ui.core.hover(), Some(btn));
-            assert_eq!(ui.core.damage.take(ui.core.size()), Some(r.expand(2)));
-            ui.core.cursor_moved(r.x0 + 6, r.y0 + 6); // same node: no new damage
-            assert!(ui.core.damage.is_empty());
+            ui.tree.cursor_moved(r.x0 + 5, r.y0 + 5);
+            assert_eq!(ui.tree.hover(), Some(btn));
+            assert_eq!(ui.tree.damage.take(ui.tree.size()), Some(r.expand(2)));
+            ui.tree.cursor_moved(r.x0 + 6, r.y0 + 6); // same node: no new damage
+            assert!(ui.tree.damage.is_empty());
         }
 
         #[test]
         fn click_runs_action_only_on_same_node() {
             let mut ui = Scene::demo((1280, 720));
-            ui.core.run_layout();
-            let row = children(&ui, ui.core.root())[1];
+            ui.tree.run_layout();
+            let row = children(&ui, ui.tree.root())[1];
             let btns = children(&ui, row);
             let add = rect(&ui, btns[1]);
             let n = ui.chips.len();
 
-            ui.core.cursor_moved(add.x0 + 5, add.y0 + 5);
-            ui.core.press();
+            ui.tree.cursor_moved(add.x0 + 5, add.y0 + 5);
+            ui.tree.press();
             ui.release();
             assert_eq!(ui.chips.len(), n + 1);
 
             // Press on one button, release on another: no click.
             let rm = rect(&ui, btns[2]);
-            ui.core.cursor_moved(add.x0 + 5, add.y0 + 5);
-            ui.core.press();
-            ui.core.cursor_moved(rm.x0 + 5, rm.y0 + 5);
+            ui.tree.cursor_moved(add.x0 + 5, add.y0 + 5);
+            ui.tree.press();
+            ui.tree.cursor_moved(rm.x0 + 5, rm.y0 + 5);
             ui.release();
             assert_eq!(ui.chips.len(), n + 1);
         }

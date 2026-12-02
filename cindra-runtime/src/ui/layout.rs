@@ -4,9 +4,9 @@
 use taffy::prelude::*;
 
 use super::IRect;
-use super::UiCore;
+use super::UiTree;
 
-impl UiCore {
+impl UiTree {
     /// Run Taffy only if the layout is dirty. Returns true if it ran.
     pub fn run_layout(&mut self) -> bool {
         if !self.layout_dirty {

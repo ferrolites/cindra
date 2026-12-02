@@ -74,7 +74,7 @@ cindra/                         # Cargo workspace root
 * **v0 Decisions:**
   * **Values:** `Value` is `None`, `Bool`, `Int` (`i128`, covering `u64` and `i64`), `Float`, `Str`, `Variant` or `List`. Strings and lists are borrowed from the state. Structs are never values: a path such as `users[i].name` returns only the final field. `None == anything` is false, and `!=` is its exact opposite, so `None != anything` is true.
   * **Field paths:** Each final field has its own index (`user.name` and `user.role` are separate). A `Tracked` list is one index; per-item tracking waits for measurements.
-  * **Class bindings:** Static classes compile to one base style; each conditional class compiles to a patch holding only the properties it sets. Apply the base, then active `:class` patches in written order (later wins), then state variants such as `hover:`, with conditional variants beating static ones. A paint-only patch must not run layout. `UiCore` needs a way to change a node's style.
+  * **Class bindings:** Static classes compile to one base style; each conditional class compiles to a patch holding only the properties it sets. Apply the base, then active `:class` patches in written order (later wins), then state variants such as `hover:`, with conditional variants beating static ones. A paint-only patch must not run layout. `UiTree` needs a way to change a node's style.
   * **Computed values:** `FieldTable` lists each computed method's dependencies and every field has a generation counter. The runtime owns the cache and recomputes only when a binding asks and a dependency's counter has moved. v0 caches only methods without arguments.
 * **Dependencies:**
   * `serde` (with `derive`) — serialization traits.
@@ -86,6 +86,19 @@ cindra/                         # Cargo workspace root
 
 ### 2.2 `cindra-runtime` — Evaluator, Layout, Text & CPU Renderer
 **Job:** Consumes an `IrModule` and a user `UiState`, manages the native window and OS integrations, patches only dirty nodes, and renders CPU-first within the $\le 25\text{ MB}$ 1080p private-footprint target.
+
+**Source layout.** One crate, split by job; each module looks only at the ones before it in this list. The module names below follow the older split and are being regrouped to match.
+
+| Module | Job |
+| --- | --- |
+| `ui` | Retained tree (`UiTree`): nodes, Taffy layout, hit-testing, damage |
+| `render` | Painter: draws a tree into pixels |
+| `state` | `UiState`, `Value`, `Tracked`, `Ctx` |
+| `view` | Mounts a module into a tree, evaluates expressions, applies bindings, reloads |
+| `platform` | The only code that uses `winit` and `softbuffer`: window, event loop, presenting |
+| `testing` | Runs an app without a window |
+
+The runtime's own API is documented in `cindra-runtime/src/lib.rs`; the app author's is sketched in `cindra/sketches/team-directory/`.
 
 * **Owns (Internal Modules):**
   * **`state`:** Public runtime traits (`UiState`, `Tracked<T>`, `UiSet<Id>`, `AppCtx`) that `cindra-macros` implements. Runs post-action scalar/short-string shadow diffing and reads `Tracked<T>` generation counters.

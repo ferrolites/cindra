@@ -1,7 +1,7 @@
 //! Hit-testing and hover/active tracking.
 
 use super::arena::Arena;
-use super::{NodeId, UiCore};
+use super::{NodeId, UiTree};
 
 /// Topmost, deepest visible node under (x, y): reverse paint order.
 fn hit_test(arena: &Arena, root: NodeId, x: i32, y: i32) -> Option<NodeId> {
@@ -17,7 +17,7 @@ fn hit_test(arena: &Arena, root: NodeId, x: i32, y: i32) -> Option<NodeId> {
     n.abs_rect.contains(x, y).then_some(root)
 }
 
-impl UiCore {
+impl UiTree {
     /// Topmost, deepest visible node under (x, y).
     pub fn hit_test(&self, x: i32, y: i32) -> Option<NodeId> {
         hit_test(&self.arena, self.root, x, y)

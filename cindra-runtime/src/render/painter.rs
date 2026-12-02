@@ -1,4 +1,4 @@
-//! Banded painter: render the window in horizontal strips of `BAND_H` rows
+//! Painter: render the window in horizontal strips of `BAND_H` rows
 //! into one small pixmap, and copy only the damaged region into the
 //! softbuffer buffer (which is the persistent frame store).
 
@@ -8,7 +8,7 @@ use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape};
 use vello_cpu::peniko::Color;
 use vello_cpu::{Pixmap, RenderContext, Resources};
 
-use super::{IRect, NodeId, UiCore};
+use crate::ui::{IRect, NodeId, UiTree};
 
 pub const BAND_H: i32 = 64;
 
@@ -47,18 +47,18 @@ impl Painter {
     /// Returns the number of bands rendered.
     pub fn paint(
         &mut self,
-        ui: &UiCore,
+        ui: &UiTree,
         resources: &mut Resources,
         buf: &mut [u32],
         stride: usize,
         damage: IRect,
     ) -> u32 {
-        ui.arena.paint_order(ui.root, &mut self.order);
+        ui.paint_order(&mut self.order);
         let w = self.w as i32;
         let cols = damage.x0.max(0)..damage.x1.min(w);
         let mut bands = 0;
 
-        for b in band_range(&damage, ui.size.1 as i32) {
+        for b in band_range(&damage, ui.size().1 as i32) {
             let band_y = b * BAND_H;
             let band = IRect::new(0, band_y, w, band_y + BAND_H);
 
@@ -74,7 +74,7 @@ impl Painter {
             ));
 
             for &id in &self.order {
-                let n = ui.arena.node(id);
+                let n = ui.node(id);
                 if !n.abs_rect.intersects(&band) {
                     continue;
                 }
@@ -123,11 +123,11 @@ impl Painter {
     }
 }
 
-fn node_color(ui: &UiCore, id: NodeId) -> [u8; 3] {
-    let n = ui.arena.node(id);
-    if ui.active == Some(id) && ui.hover == Some(id) {
+fn node_color(ui: &UiTree, id: NodeId) -> [u8; 3] {
+    let n = ui.node(id);
+    if ui.active() == Some(id) && ui.hover() == Some(id) {
         n.paint.active
-    } else if ui.hover == Some(id) {
+    } else if ui.hover() == Some(id) {
         n.paint.hover
     } else {
         n.paint.base

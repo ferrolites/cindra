@@ -1,0 +1,33 @@
+<main class="p-6 flex flex-col gap-4">
+  <div class="flex items-center justify-between">
+    <h1 class="text-white font-bold">Team</h1>
+    <button id="menu" @click="toggle(menu_open)" class="px-3 py-1 rounded bg-zinc-800">
+      Menu
+    </button>
+  </div>
+
+  <div x-show="menu_open" id="menu-panel" class="p-3 rounded bg-zinc-900">
+    <button @click="reload()" class="px-3 py-1 rounded bg-blue-600">Reload</button>
+  </div>
+
+  <input
+    id="search"
+    x-model.debounce="search"
+    placeholder="Search team..."
+    class="px-3 py-2 rounded bg-zinc-800 text-white" />
+
+  <template x-for="i in visible_users" :key="users[i].id">
+    <user-card
+      :id="'user-' + users[i].id"
+      :name="users[i].name"
+      :role="users[i].role"
+      :active="selected == users[i].id">
+      <button
+        :id="'select-' + users[i].id"
+        @click="select_user(users[i].id)"
+        class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500">
+        Select
+      </button>
+    </user-card>
+  </template>
+</main>

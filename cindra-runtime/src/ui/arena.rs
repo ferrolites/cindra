@@ -193,6 +193,23 @@ impl Arena {
         self.taffy.set_style(t, style).expect("set_style");
     }
 
+    /// Replaces a node's layout style. A hidden node stays hidden, and shows
+    /// the new `display` once it is visible again. Returns whether anything
+    /// changed.
+    pub fn set_style(&mut self, id: NodeId, mut style: Style) -> bool {
+        let n = self.node_mut(id);
+        n.shown_display = style.display;
+        if !n.visible {
+            style.display = Display::None;
+        }
+        let t = n.taffy;
+        if self.taffy.style(t).expect("style") == &style {
+            return false;
+        }
+        self.taffy.set_style(t, style).expect("set_style");
+        true
+    }
+
     /// Visible nodes in paint order (parents before children, siblings in
     /// order). A hidden node hides its whole subtree.
     pub fn paint_order(&self, root: NodeId, out: &mut Vec<NodeId>) {

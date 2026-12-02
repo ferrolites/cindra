@@ -1,0 +1,182 @@
+//! The `winit` event loop.
+//!
+//! The loop sits at `ControlFlow::Wait`, so with nothing happening the process
+//! sleeps. Each event becomes an [`Input`]; if the view says something changed,
+//! the damage is remembered and one redraw is requested. Several events before the
+//! redraw arrives paint once, over the union of their damage.
+
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use softbuffer::{Context, Surface as SbSurface};
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+use super::frame::Frame;
+use super::window::{PlatformError, WindowConfig};
+use crate::state::UiState;
+use crate::ui::IRect;
+use crate::view::{Input, View};
+
+/// Opens a window and drives the view until it closes.
+pub fn run<S: UiState>(view: View<S>, config: WindowConfig) -> Result<(), PlatformError> {
+    let event_loop = EventLoop::new().map_err(|e| PlatformError::EventLoop(e.to_string()))?;
+    event_loop.set_control_flow(ControlFlow::Wait);
+
+    let mut host = Host {
+        view,
+        config,
+        window: None,
+        surface: None,
+        pending: None,
+        failure: None,
+    };
+    event_loop
+        .run_app(&mut host)
+        .map_err(|e| PlatformError::EventLoop(e.to_string()))?;
+    host.failure.map_or(Ok(()), Err)
+}
+
+struct Host<S: UiState> {
+    view: View<S>,
+    config: WindowConfig,
+    window: Option<Arc<Window>>,
+    surface: Option<SbSurface<Arc<Window>, Arc<Window>>>,
+    /// What changed since the last paint.
+    pending: Option<IRect>,
+    /// Set when something failed badly enough to close the window.
+    failure: Option<PlatformError>,
+}
+
+impl<S: UiState> Host<S> {
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: PlatformError) {
+        self.failure = Some(error);
+        event_loop.exit();
+    }
+
+    /// Gives the view an event and remembers what it says needs repainting.
+    fn dispatch(&mut self, input: Input) {
+        let update = self.view.handle(input);
+        for error in &update.errors {
+            eprintln!("cindra: {error}");
+        }
+        if let Some(damage) = update.damage {
+            self.add_damage(damage);
+        }
+    }
+
+    fn add_damage(&mut self, damage: IRect) {
+        self.pending = Some(self.pending.map_or(damage, |p| p.union(&damage)));
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    fn paint(&mut self) {
+        let Some(damage) = self.pending.take() else {
+            return;
+        };
+        let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else {
+            return;
+        };
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            self.pending = Some(damage); // minimised: paint when it comes back
+            return;
+        }
+        match surface.buffer_mut() {
+            Ok(buffer) => {
+                let mut frame = Frame::new(buffer, (size.width, size.height));
+                self.view.paint(&mut frame, damage);
+            }
+            Err(error) => eprintln!("cindra: no buffer to draw into: {error}"),
+        }
+    }
+}
+
+impl<S: UiState> ApplicationHandler for Host<S> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let (width, height) = self.config.size;
+        let mut attributes = Window::default_attributes()
+            .with_title(self.config.title.as_str())
+            .with_inner_size(PhysicalSize::new(width, height));
+        if let Some((width, height)) = self.config.min_size {
+            attributes = attributes.with_min_inner_size(PhysicalSize::new(width, height));
+        }
+
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(error) => return self.fail(event_loop, PlatformError::Window(error.to_string())),
+        };
+        let surface = Context::new(window.clone())
+            .and_then(|context| SbSurface::new(&context, window.clone()))
+            .map_err(|e| PlatformError::Surface(e.to_string()));
+        let mut surface = match surface {
+            Ok(surface) => surface,
+            Err(error) => return self.fail(event_loop, error),
+        };
+
+        let inner = window.inner_size();
+        let (width, height) = (inner.width.max(1), inner.height.max(1));
+        let resized = surface.resize(
+            NonZeroU32::new(width).expect("at least 1"),
+            NonZeroU32::new(height).expect("at least 1"),
+        );
+        if let Err(error) = resized {
+            return self.fail(event_loop, PlatformError::Surface(error.to_string()));
+        }
+
+        self.window = Some(window);
+        self.surface = Some(surface);
+        self.dispatch(Input::Resized { width, height });
+        self.add_damage(self.view.full_damage());
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+
+            WindowEvent::Resized(size) => {
+                // Zero means minimised: keep everything and wait.
+                let (Some(width), Some(height)) =
+                    (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+                else {
+                    return;
+                };
+                if let Some(surface) = self.surface.as_mut()
+                    && let Err(error) = surface.resize(width, height)
+                {
+                    return self.fail(event_loop, PlatformError::Surface(error.to_string()));
+                }
+                self.dispatch(Input::Resized {
+                    width: width.get(),
+                    height: height.get(),
+                });
+                self.add_damage(self.view.full_damage());
+            }
+
+            WindowEvent::CursorMoved { position, .. } => self.dispatch(Input::PointerMoved {
+                x: position.x.floor() as i32,
+                y: position.y.floor() as i32,
+            }),
+            WindowEvent::CursorLeft { .. } => self.dispatch(Input::PointerLeft),
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => self.dispatch(match state {
+                ElementState::Pressed => Input::PointerPressed,
+                ElementState::Released => Input::PointerReleased,
+            }),
+
+            WindowEvent::RedrawRequested => self.paint(),
+            _ => {}
+        }
+    }
+}
