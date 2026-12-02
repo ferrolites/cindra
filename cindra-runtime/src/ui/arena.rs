@@ -127,18 +127,25 @@ impl Arena {
         }
     }
 
-    /// Add a node (and its Taffy twin) under `parent`.
+    /// Add a node (and its Taffy twin) as the last child of `parent`.
     #[track_caller]
     pub fn add(&mut self, parent: Option<NodeId>, spec: NodeSpec) -> NodeId {
+        self.add_at(parent, usize::MAX, spec)
+    }
+
+    /// Add a node as child number `index` of `parent`, or last if there are
+    /// fewer children than that. Siblings are painted in this order.
+    #[track_caller]
+    pub fn add_at(&mut self, parent: Option<NodeId>, index: usize, spec: NodeSpec) -> NodeId {
         // Check the parent before creating anything, so a stale one leaks nothing.
         let parent_taffy = parent.map(|p| self.node(p).taffy);
         let shown_display = spec.style.display;
         // The Taffy node is told which slot it belongs to, so the slot is chosen
         // first.
-        let index = self.free.pop().unwrap_or(self.slots.len() as u32);
+        let slot_index = self.free.pop().unwrap_or(self.slots.len() as u32);
         let t = self
             .taffy
-            .new_leaf_with_context(spec.style, index)
+            .new_leaf_with_context(spec.style, slot_index)
             .expect("taffy leaf");
         let text = spec.text.map(|text| TextBlock::new(&text, spec.text_style));
         let node = Node {
@@ -155,21 +162,24 @@ impl Arena {
             text,
             shown_display,
         };
-        if index as usize == self.slots.len() {
+        if slot_index as usize == self.slots.len() {
             self.slots.push(Slot {
                 generation: 0,
                 node: Some(node),
             });
         } else {
-            self.slots[index as usize].node = Some(node);
+            self.slots[slot_index as usize].node = Some(node);
         }
         let id = NodeId {
-            index,
-            generation: self.slots[index as usize].generation,
+            index: slot_index,
+            generation: self.slots[slot_index as usize].generation,
         };
         if let (Some(p), Some(pt)) = (parent, parent_taffy) {
-            self.taffy.add_child(pt, t).expect("taffy add_child");
-            self.node_mut(p).children.push(id);
+            let at = index.min(self.node(p).children.len());
+            self.taffy
+                .insert_child_at_index(pt, at, t)
+                .expect("taffy insert_child_at_index");
+            self.node_mut(p).children.insert(at, id);
         }
         id
     }

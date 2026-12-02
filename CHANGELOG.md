@@ -20,10 +20,21 @@ released yet; until 1.0, any release may break the API.
   from the system, looked up by name when text is first used.
 - `FontSize` declaration in the IR, and `examples/snapshot.rs`, which paints the
   counter with no window and saves a PNG.
+- `NodeKey::from_id`, so a node's key is the hash of its `id`. `Headless` finds nodes
+  by id (`ui.click("add")`).
+- `x-if`: a subtree is created when its condition turns true and removed when it
+  turns false. Its bindings only run while it exists.
+- `x-for` with keyed rows: loop variables point into the app's data, a click in a
+  row runs with that row's values, and `x-if` works inside rows. `UiState::len`
+  tells the runtime how long a list is.
+- A click on something inside an interactive node goes to that node, as in a
+  browser.
+- `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 
 ### Changed
 
+- Text is clipped to its node's box.
 - `NodeId` is generational, so IDs of removed nodes are rejected.
 - `UiCore` is now `UiTree`, and the painter moved to `cindra_runtime::render`.
 - A node with no background now paints nothing, where it used to paint black.

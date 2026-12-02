@@ -123,6 +123,16 @@ impl UiTree {
         self.arena.add(Some(parent), spec)
     }
 
+    /// Insert a new node as child number `index` of `parent` (last if there are
+    /// fewer). Used when a node appears between existing siblings.
+    pub fn insert(&mut self, parent: NodeId, index: usize, spec: NodeSpec) -> NodeId {
+        self.layout_dirty = true;
+        if spec.text.is_some() {
+            self.text_system.get_or_insert_with(TextSystem::new);
+        }
+        self.arena.add_at(Some(parent), index, spec)
+    }
+
     /// Sets a node's text, making it a text node if it was not one. A node with
     /// text must have no children.
     pub fn set_text(&mut self, id: NodeId, text: &str) {
@@ -320,6 +330,15 @@ mod tests {
         assert_ne!(c, b);
         assert!(ui.get(b).is_none());
         assert!(ui.get(c).is_some());
+    }
+
+    #[test]
+    fn insert_puts_a_node_between_siblings() {
+        let (mut ui, a, b) = two_buttons();
+        let middle = ui.insert(ui.root(), 1, button());
+        assert_eq!(ui.node(ui.root()).children, vec![a, middle, b]);
+        let last = ui.insert(ui.root(), 99, button());
+        assert_eq!(ui.node(ui.root()).children, vec![a, middle, b, last]);
     }
 
     #[test]

@@ -102,7 +102,14 @@ impl Painter {
                     }
                 }
                 if let Some(text) = ui.text_paint(id) {
+                    self.ctx.push_clip_rect(&Rect::new(
+                        rc.x0 as f64,
+                        rc.y0 as f64,
+                        rc.x1 as f64,
+                        rc.y1 as f64,
+                    ));
                     draw_text(&mut self.ctx, resources, &text, rc);
+                    self.ctx.pop_clip();
                 }
             }
             self.ctx.flush();
@@ -129,7 +136,7 @@ impl Painter {
     }
 }
 
-/// Draws a node's text, starting inside its box. Text is not clipped to the box.
+/// Draws a node's text, starting inside its box. The caller clips it to the box.
 fn draw_text(
     ctx: &mut RenderContext,
     resources: &mut Resources,

@@ -14,15 +14,15 @@ No dates. Order can change as we learn things. Design details are in the
 - IR types, validation and schema hash
 - Expression evaluator and reactive bindings, from a hand-built module
 - `x-show`, class bindings and click events
+- `x-if`, and `x-for` with keyed rows (every row is mounted; no scrolling yet)
 
 ## Next
 
-1. `x-if`
-2. `x-for` with keyed rows
-3. Text, input editing and IME
-4. Scroll containers, then a virtualized 10,000-row list
-5. Accessibility
-6. State macros, HTML/CSS compiler and hot reload
+1. Scroll containers, then a virtualized 10,000-row list (see the numbers in
+   TechArchitecture.md section 6.4)
+2. Input editing and IME
+3. Accessibility
+4. State macros, HTML/CSS compiler and hot reload
 
 ## Phase 1 gate
 

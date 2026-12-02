@@ -322,3 +322,29 @@ The pixmap alone accounts for about 1.3 MB (800 × 400 × 4 bytes). Without it, 
 ### 6.3 Memory budget (open)
 
 `TechSpecs.md` section 10 puts 25 MB on the whole Phase 1 slice, which includes text input and a 10,000-row list. The intent is a bare hello-world app at or below 25 MB, with memory beyond that following what is on screen and every cache bounded. The spec's wording has not been changed yet.
+
+### 6.4 Cost of long lists (2026-12-02)
+
+`examples/stress.rs`, release build, no window. The roster app has four tree nodes
+per row, plus one while a row is selected. Every row is mounted, since there is no
+scrolling or clipping yet. Times include painting what changed.
+
+| Rows | Mount + layout + paint | Add one | Select one | Reverse | Private working set |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 36 ms | 4 ms | 3.6 ms | 31 ms | 26 MB |
+| 10,000 | 306 ms | 43 ms | 39 ms | 343 ms | 166 MB |
+| 50,000 | 1.65 s | 251 ms | 204 ms | 3.8 s | 787 MB |
+
+What this says:
+
+- Everything is linear in the number of rows, which is the expected shape, but
+  the slope is too steep to mount every row of a long list. About 3.5 KB and
+  7 us of layout per tree node.
+- A change to the list re-runs every binding that reads it, on every row. That is
+  the top-level field granularity of `take_changed`, not the engine. Adding one
+  row costs as much as redoing the list.
+- Reversing remounts every row, because the tree cannot move a node.
+- Taking the 10,000-row goal as "about 20 live rows" (spec section 10), none of
+  this matters once rows are only mounted while visible. Scroll containers come
+  next for that reason.
+

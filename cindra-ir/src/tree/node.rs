@@ -9,6 +9,14 @@ use crate::index::{ExprIdx, LocalIdx, NodeIdx, StrIdx, StyleIdx};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NodeKey(pub u64);
 
+impl NodeKey {
+    /// The key of the node whose `id` attribute is `id`. The compiler and the
+    /// tests both use this, so a test can name a node by the id in the HTML.
+    pub const fn from_id(id: &str) -> Self {
+        Self(crate::schema::fnv1a(id.as_bytes()))
+    }
+}
+
 /// UI primitives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NodeKind {

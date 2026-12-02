@@ -6,12 +6,17 @@
 //! Anything that can go wrong at run time, such as adding text to a number, is
 //! an [`EvalError`]; nothing here panics. Depth is bounded because the module was
 //! validated.
+//!
+//! Inside an `x-for`, a path can start at a loop variable. The variable is not a
+//! copy of the item: it is a position in the app's data (the list, then the row).
+//! A [`Scope`] says where each variable points, so reading `user.name` is still a
+//! read of the app, and the app is the only place the value lives.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
 
-use cindra_ir::{BinOp, Expr, ExprIdx, FieldIdx, Literal, Root, Step};
+use cindra_ir::{BinOp, Expr, ExprIdx, FieldIdx, Literal, LocalIdx, Root, Step};
 
 use crate::state::{StateError, StateStep, UiState, Value};
 
@@ -33,6 +38,76 @@ pub enum EvalError {
     BadIndex,
     /// The app could not answer.
     State(StateError),
+    /// A loop variable was used where no loop gives it a value.
+    NoLoop,
+    /// An `x-for` was given something that is not a list in the app's data.
+    NotAList,
+    /// Two rows of an `x-for` have the same key.
+    DuplicateKey,
+    /// A row key was not an integer or text.
+    BadKey,
+}
+
+/// Where a loop variable points.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Local {
+    /// An item: the position of one row in the app's data.
+    Item {
+        /// The field the list starts at.
+        field: FieldIdx,
+        /// The moves from there to the item.
+        steps: Vec<StateStep>,
+    },
+    /// The number of the row, counting from 0.
+    Index(usize),
+}
+
+/// What an expression can ask about the loops around it.
+pub trait Scope {
+    /// Where `local` points, or `None` if no loop around here gives it a value.
+    fn local(&self, local: LocalIdx) -> Option<Local>;
+}
+
+/// No loops: for an expression outside any `x-for`.
+pub struct NoScope;
+
+impl Scope for NoScope {
+    fn local(&self, _: LocalIdx) -> Option<Local> {
+        None
+    }
+}
+
+/// The variables of one row of an `x-for`, on top of the loops around it.
+pub struct RowScope<'a> {
+    /// The variable that names the item.
+    pub item: LocalIdx,
+    /// The variable that names the row number, if the markup asked for one.
+    pub index: Option<LocalIdx>,
+    /// The list's field.
+    pub field: FieldIdx,
+    /// The moves from the field to the list.
+    pub list: &'a [StateStep],
+    /// Which row.
+    pub row: usize,
+    /// The loops around this one.
+    pub outer: &'a dyn Scope,
+}
+
+impl Scope for RowScope<'_> {
+    fn local(&self, local: LocalIdx) -> Option<Local> {
+        if local == self.item {
+            let mut steps = self.list.to_vec();
+            steps.push(StateStep::Index(self.row));
+            Some(Local::Item {
+                field: self.field,
+                steps,
+            })
+        } else if Some(local) == self.index {
+            Some(Local::Index(self.row))
+        } else {
+            self.outer.local(local)
+        }
+    }
 }
 
 impl fmt::Display for EvalError {
@@ -43,6 +118,10 @@ impl fmt::Display for EvalError {
             Self::Unsupported(what) => write!(f, "{what} is not supported yet"),
             Self::BadIndex => write!(f, "expression refers to a missing entry"),
             Self::State(error) => write!(f, "the app could not answer: {error:?}"),
+            Self::NoLoop => write!(f, "a loop variable was used outside its loop"),
+            Self::NotAList => write!(f, "x-for needs a list from the app"),
+            Self::DuplicateKey => write!(f, "two rows have the same key"),
+            Self::BadKey => write!(f, "a row key must be an integer or text"),
         }
     }
 }
@@ -53,15 +132,98 @@ impl std::error::Error for EvalError {}
 pub fn eval<'a, S: UiState>(
     exprs: &[Expr],
     state: &'a S,
+    scope: &dyn Scope,
     at: ExprIdx,
 ) -> Result<Value<'a>, EvalError> {
     let expr = exprs.get(at.0 as usize).ok_or(EvalError::BadIndex)?;
     match expr {
         Expr::Literal(literal) => Ok(literal_value(literal)),
-        Expr::Path { root, steps } => eval_path(exprs, state, *root, steps),
-        Expr::Not(operand) => Ok(Value::Bool(!eval_bool(exprs, state, *operand)?)),
-        Expr::Binary(op, left, right) => eval_binary(exprs, state, *op, *left, *right),
+        Expr::Path { root, steps } => match resolve(exprs, state, scope, *root, steps)? {
+            Local::Item { field, steps } => state.read(field, &steps).map_err(EvalError::State),
+            Local::Index(row) => Ok(Value::Int(row as i128)),
+        },
+        Expr::Not(operand) => Ok(Value::Bool(!eval_bool(exprs, state, scope, *operand)?)),
+        Expr::Binary(op, left, right) => eval_binary(exprs, state, scope, *op, *left, *right),
     }
+}
+
+/// Where the path `root` then `steps` leads, without reading what is there.
+fn resolve<S: UiState>(
+    exprs: &[Expr],
+    state: &S,
+    scope: &dyn Scope,
+    root: Root,
+    steps: &[Step],
+) -> Result<Local, EvalError> {
+    let (field, mut path) = match root {
+        Root::Field(field) => (field, Vec::with_capacity(steps.len())),
+        Root::Local(local) => match scope.local(local).ok_or(EvalError::NoLoop)? {
+            Local::Item { field, steps } => (field, steps),
+            Local::Index(row) if steps.is_empty() => return Ok(Local::Index(row)),
+            Local::Index(_) => {
+                return Err(EvalError::Type {
+                    expected: "struct",
+                    found: "integer",
+                });
+            }
+        },
+    };
+    for step in steps {
+        path.push(match step {
+            Step::Member(member) => StateStep::Field(*member),
+            Step::Index(index) => {
+                let value = eval(exprs, state, scope, *index)?;
+                let Value::Int(position) = value else {
+                    return Err(type_error("integer", &value));
+                };
+                let position = usize::try_from(position)
+                    .map_err(|_| EvalError::State(StateError::OutOfRange))?;
+                StateStep::Index(position)
+            }
+        });
+    }
+    Ok(Local::Item { field, steps: path })
+}
+
+/// Where the list that expression `at` names lives in the app's data, and how
+/// many items it holds.
+pub fn list_of<S: UiState>(
+    exprs: &[Expr],
+    state: &S,
+    scope: &dyn Scope,
+    at: ExprIdx,
+) -> Result<(FieldIdx, Vec<StateStep>, usize), EvalError> {
+    let Some(Expr::Path { root, steps }) = exprs.get(at.0 as usize) else {
+        return Err(EvalError::NotAList);
+    };
+    let Local::Item { field, steps } = resolve(exprs, state, scope, *root, steps)? else {
+        return Err(EvalError::NotAList);
+    };
+    let len = state.len(field, &steps).map_err(EvalError::State)?;
+    Ok((field, steps, len))
+}
+
+/// The value of a row key: an integer or text, kept so rows can be matched later.
+pub fn key_of<S: UiState>(
+    exprs: &[Expr],
+    state: &S,
+    scope: &dyn Scope,
+    at: ExprIdx,
+) -> Result<Key, EvalError> {
+    match eval(exprs, state, scope, at)? {
+        Value::Int(i) => Ok(Key::Int(i)),
+        Value::Str(s) => Ok(Key::Text(s.into_owned())),
+        _ => Err(EvalError::BadKey),
+    }
+}
+
+/// What tells one row of an `x-for` from another.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    /// An integer key, such as an id.
+    Int(i128),
+    /// A text key.
+    Text(String),
 }
 
 fn literal_value<'a>(literal: &Literal) -> Value<'a> {
@@ -72,35 +234,13 @@ fn literal_value<'a>(literal: &Literal) -> Value<'a> {
     }
 }
 
-fn eval_path<'a, S: UiState>(
+fn eval_bool<S: UiState>(
     exprs: &[Expr],
-    state: &'a S,
-    root: Root,
-    steps: &[Step],
-) -> Result<Value<'a>, EvalError> {
-    let Root::Field(field) = root else {
-        return Err(EvalError::Unsupported("loop variables"));
-    };
-    let mut path = Vec::with_capacity(steps.len());
-    for step in steps {
-        path.push(match step {
-            Step::Member(member) => StateStep::Field(*member),
-            Step::Index(index) => {
-                let value = eval(exprs, state, *index)?;
-                let Value::Int(position) = value else {
-                    return Err(type_error("integer", &value));
-                };
-                let position = usize::try_from(position)
-                    .map_err(|_| EvalError::State(StateError::OutOfRange))?;
-                StateStep::Index(position)
-            }
-        });
-    }
-    state.read(field, &path).map_err(EvalError::State)
-}
-
-fn eval_bool<S: UiState>(exprs: &[Expr], state: &S, at: ExprIdx) -> Result<bool, EvalError> {
-    match eval(exprs, state, at)? {
+    state: &S,
+    scope: &dyn Scope,
+    at: ExprIdx,
+) -> Result<bool, EvalError> {
+    match eval(exprs, state, scope, at)? {
         Value::Bool(b) => Ok(b),
         other => Err(type_error("bool", &other)),
     }
@@ -109,6 +249,7 @@ fn eval_bool<S: UiState>(exprs: &[Expr], state: &S, at: ExprIdx) -> Result<bool,
 fn eval_binary<'a, S: UiState>(
     exprs: &[Expr],
     state: &'a S,
+    scope: &dyn Scope,
     op: BinOp,
     left: ExprIdx,
     right: ExprIdx,
@@ -116,18 +257,20 @@ fn eval_binary<'a, S: UiState>(
     // `&&` and `||` only evaluate the right side when the left does not settle it.
     match op {
         BinOp::And => {
-            let value = eval_bool(exprs, state, left)? && eval_bool(exprs, state, right)?;
+            let value =
+                eval_bool(exprs, state, scope, left)? && eval_bool(exprs, state, scope, right)?;
             return Ok(Value::Bool(value));
         }
         BinOp::Or => {
-            let value = eval_bool(exprs, state, left)? || eval_bool(exprs, state, right)?;
+            let value =
+                eval_bool(exprs, state, scope, left)? || eval_bool(exprs, state, scope, right)?;
             return Ok(Value::Bool(value));
         }
         _ => {}
     }
 
-    let left = eval(exprs, state, left)?;
-    let right = eval(exprs, state, right)?;
+    let left = eval(exprs, state, scope, left)?;
+    let right = eval(exprs, state, scope, right)?;
     match op {
         BinOp::Eq => Ok(Value::Bool(equal(&left, &right)?)),
         BinOp::NotEq => Ok(Value::Bool(!equal(&left, &right)?)),
@@ -284,7 +427,7 @@ mod tests {
     /// Evaluates the last expression of `exprs`.
     fn run(exprs: Vec<Expr>) -> Result<Value<'static>, EvalError> {
         let last = at(exprs.len() as u32 - 1);
-        eval(&exprs, &Fixture, last).map(Value::into_owned)
+        eval(&exprs, &Fixture, &NoScope, last).map(Value::into_owned)
     }
 
     fn binary(op: BinOp, left: Expr, right: Expr) -> Vec<Expr> {
@@ -414,20 +557,53 @@ mod tests {
     }
 
     #[test]
-    fn loop_variables_are_not_supported_yet() {
+    fn a_loop_variable_needs_a_loop() {
         let local = Expr::Path {
-            root: Root::Local(cindra_ir::LocalIdx(0)),
+            root: Root::Local(LocalIdx(0)),
             steps: vec![],
         };
+        assert_eq!(run(vec![local]), Err(EvalError::NoLoop));
+    }
+
+    #[test]
+    fn a_row_scope_points_into_the_list() {
+        // `list` is field 4, so row 1 is `list[1]`, and `at` is its number.
+        let item = Expr::Path {
+            root: Root::Local(LocalIdx(0)),
+            steps: vec![],
+        };
+        let number = Expr::Path {
+            root: Root::Local(LocalIdx(1)),
+            steps: vec![],
+        };
+        let exprs = vec![item, number];
+        let scope = RowScope {
+            item: LocalIdx(0),
+            index: Some(LocalIdx(1)),
+            field: FieldIdx(4),
+            list: &[],
+            row: 1,
+            outer: &NoScope,
+        };
+        // Row 1 of `list` is 20.
+        assert_eq!(eval(&exprs, &Fixture, &scope, at(0)), Ok(Value::Int(20)));
+        assert_eq!(eval(&exprs, &Fixture, &scope, at(1)), Ok(Value::Int(1)));
         assert_eq!(
-            run(vec![local]),
-            Err(EvalError::Unsupported("loop variables"))
+            scope.local(LocalIdx(0)),
+            Some(Local::Item {
+                field: FieldIdx(4),
+                steps: vec![StateStep::Index(1)]
+            })
         );
+        assert_eq!(scope.local(LocalIdx(2)), None);
     }
 
     #[test]
     fn missing_expression_is_an_error() {
-        assert_eq!(eval(&[], &Fixture, at(0)), Err(EvalError::BadIndex));
+        assert_eq!(
+            eval(&[], &Fixture, &NoScope, at(0)),
+            Err(EvalError::BadIndex)
+        );
     }
 
     #[test]

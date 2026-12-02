@@ -23,9 +23,19 @@ impl UiTree {
         hit_test(&self.arena, self.root, x, y)
     }
 
+    /// The node that gets the pointer at (x, y): the deepest node there, or the
+    /// closest interactive one above it. So a click on a label inside a button
+    /// is a click on the button, as in a browser.
     fn interactive_at(&self, x: i32, y: i32) -> Option<NodeId> {
-        self.hit_test(x, y)
-            .filter(|&id| self.arena.node(id).interactive)
+        let mut current = self.hit_test(x, y);
+        while let Some(id) = current {
+            let node = self.arena.node(id);
+            if node.interactive {
+                return Some(id);
+            }
+            current = node.parent;
+        }
+        None
     }
 
     fn damage_node(&mut self, id: NodeId) {

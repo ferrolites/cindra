@@ -9,6 +9,7 @@
 //! examples until the derive and the compiler exist.
 
 pub mod counter;
+pub mod roster;
 
 use cindra_ir::{IrModule, NodeKey};
 
@@ -119,18 +120,58 @@ impl<S: UiState> Headless<S> {
         &self.last
     }
 
-    /// Moves the pointer onto the middle of a node.
-    pub fn hover(&mut self, key: NodeKey) -> &Update {
-        let (x, y) = self.centre_of(key);
+    /// Moves the pointer onto the middle of the node with this `id`.
+    pub fn hover(&mut self, id: &str) -> &Update {
+        let (x, y) = self.centre_of(id);
         self.handle(Input::PointerMoved { x, y })
     }
 
     /// Presses and releases the main button on the middle of a node. The update
     /// returned is the release, which is where the action runs.
-    pub fn click(&mut self, key: NodeKey) -> &Update {
-        self.hover(key);
+    pub fn click(&mut self, id: &str) -> &Update {
+        self.hover(id);
         self.handle(Input::PointerPressed);
         self.handle(Input::PointerReleased)
+    }
+
+    /// Changes the app from outside an event, as an async result would, then
+    /// updates and paints what that changed.
+    pub fn change(&mut self, change: impl FnOnce(&mut S)) -> &Update {
+        change(self.view.state_mut());
+        self.last = self.view.state_changed();
+        if let Some(damage) = self.last.damage {
+            self.view.paint(&mut self.surface, damage);
+        }
+        &self.last
+    }
+
+    /// Every place the node with this `id` appears, top to bottom. More than one
+    /// for a node inside an `x-for`.
+    pub fn nodes(&self, id: &str) -> Vec<&Node> {
+        self.view.nodes(NodeKey::from_id(id))
+    }
+
+    /// Presses and releases on the middle of the `n`th place (counting from 0, top
+    /// to bottom) a node appears.
+    pub fn click_nth(&mut self, id: &str, n: usize) -> &Update {
+        let rect = self
+            .nodes(id)
+            .get(n)
+            .unwrap_or_else(|| panic!("no node {id:?} number {n}"))
+            .abs_rect;
+        let (x, y) = ((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2);
+        self.handle(Input::PointerMoved { x, y });
+        self.handle(Input::PointerPressed);
+        self.handle(Input::PointerReleased)
+    }
+
+    /// The text of every place the node appears, top to bottom.
+    pub fn texts(&self, id: &str) -> Vec<String> {
+        self.view
+            .texts(NodeKey::from_id(id))
+            .into_iter()
+            .map(str::to_string)
+            .collect()
     }
 
     /// The app.
@@ -138,14 +179,14 @@ impl<S: UiState> Headless<S> {
         self.view.state()
     }
 
-    /// A node, found by its key.
-    pub fn node(&self, key: NodeKey) -> Option<&Node> {
-        self.view.node(key)
+    /// A node, found by its `id`.
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.view.node(NodeKey::from_id(id))
     }
 
     /// The text a `Text` binding last gave a node.
-    pub fn text(&self, key: NodeKey) -> Option<&str> {
-        self.view.text(key)
+    pub fn text(&self, id: &str) -> Option<&str> {
+        self.view.text(NodeKey::from_id(id))
     }
 
     /// What the last event did.
@@ -158,11 +199,10 @@ impl<S: UiState> Headless<S> {
         &self.surface
     }
 
-    fn centre_of(&self, key: NodeKey) -> (i32, i32) {
+    fn centre_of(&self, id: &str) -> (i32, i32) {
         let rect = self
-            .view
-            .node(key)
-            .unwrap_or_else(|| panic!("no node with key {key:?}"))
+            .node(id)
+            .unwrap_or_else(|| panic!("no node with id {id:?}"))
             .abs_rect;
         ((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)
     }
@@ -170,6 +210,7 @@ impl<S: UiState> Headless<S> {
 
 #[cfg(test)]
 mod tests {
+    use crate::state::UiState;
     use cindra_ir::{Content, ExprIdx, SchemaHash, ValidateError};
 
     use super::counter::*;
@@ -180,8 +221,8 @@ mod tests {
         Headless::new(module(), Counter::default()).expect("the counter module mounts")
     }
 
-    fn rect(ui: &Headless<Counter>, key: NodeKey) -> IRect {
-        ui.node(key).expect("node").abs_rect
+    fn rect(ui: &Headless<Counter>, id: &str) -> IRect {
+        ui.node(id).expect("node").abs_rect
     }
 
     #[test]
@@ -226,7 +267,9 @@ mod tests {
         assert_eq!(rect(&ui, LABEL).y0, 230);
         assert_eq!(ui.surface().rgb(80, 40), ADD_OPEN);
 
-        assert_eq!(update.work.bindings_run, 2);
+        // The panel's `show`, the add button's class, the `x-if`'s condition and
+        // the text of the note it mounted.
+        assert_eq!(update.work.bindings_run, 4);
         assert_eq!(update.work.layouts, 1);
 
         ui.click(OPEN_BUTTON);
@@ -254,7 +297,7 @@ mod tests {
         let update = ui.resize(1000, 700).clone();
 
         assert_eq!(update.work.layouts, 1);
-        assert_eq!(rect(&ui, NodeKey(1)).x1, 1000, "the root fills the window");
+        assert_eq!(rect(&ui, ROOT).x1, 1000, "the root fills the window");
         assert_eq!(ui.surface().rgb(900, 650), [0x0b, 0x0f, 0x14]);
     }
 
@@ -281,12 +324,87 @@ mod tests {
     }
 
     #[test]
-    fn x_if_is_refused_for_now() {
+    fn x_if_starts_off_and_mounts_when_its_field_turns_true() {
+        let mut ui = app();
+        assert!(ui.node(NOTE).is_none(), "off at the start");
+        assert_eq!(ui.last_update().work.layouts, 0);
+
+        let update = ui.click(OPEN_BUTTON).clone();
+        assert_eq!(ui.text(NOTE), Some("0"), "its binding ran as it mounted");
+        // The note goes after the label, as the module orders them.
+        assert!(rect(&ui, NOTE).y0 >= rect(&ui, LABEL).y1);
+        assert_eq!(update.work.layouts, 1);
+        assert!(update.errors.is_empty());
+        assert!(
+            light_pixels(&ui, rect(&ui, NOTE)) > 3,
+            "and it was painted, so the damage covered it"
+        );
+    }
+
+    #[test]
+    fn x_if_going_false_removes_the_nodes_and_their_pixels() {
+        let mut ui = app();
+        ui.click(OPEN_BUTTON);
+        let note = rect(&ui, NOTE);
+        ui.click(OPEN_BUTTON);
+
+        assert!(ui.node(NOTE).is_none());
+        assert_eq!(light_pixels(&ui, note), 0, "nothing left where it was");
+    }
+
+    #[test]
+    fn a_binding_inside_an_x_if_runs_only_while_it_is_on() {
+        let mut ui = app();
+        // Off: `count` is read by the label only.
+        let update = ui.click(ADD_BUTTON).clone();
+        assert_eq!(update.work.bindings_run, 1);
+
+        ui.click(OPEN_BUTTON);
+        assert_eq!(ui.text(NOTE), Some("1"), "starts with the current count");
+        // On: the label and the note both read `count`.
+        let update = ui.click(ADD_BUTTON).clone();
+        assert_eq!(update.work.bindings_run, 2);
+        assert_eq!(ui.text(NOTE), Some("2"));
+
+        ui.click(OPEN_BUTTON);
+        let update = ui.click(ADD_BUTTON).clone();
+        assert_eq!(update.work.bindings_run, 1, "the note no longer runs");
+
+        ui.click(OPEN_BUTTON);
+        assert_eq!(ui.text(NOTE), Some("3"), "a new note, up to date");
+    }
+
+    #[test]
+    fn removing_the_hovered_node_clears_the_hover() {
+        let mut ui = app();
+        ui.click(OPEN_BUTTON);
+        ui.hover(NOTE);
+        ui.handle(Input::PointerPressed);
+
+        // Close the panel from outside, with the pointer still down on the note.
+        ui.view
+            .state_mut()
+            .call(cindra_ir::ActionIdx(1), &[])
+            .expect("toggle");
+        let update = ui.view.state_changed();
+        assert!(update.errors.is_empty());
+        assert!(ui.node(NOTE).is_none());
+
+        // Releasing must not reach the removed node, which would panic.
+        let update = ui.handle(Input::PointerReleased).clone();
+        assert_eq!(update.work.bindings_run, 0);
+        assert_eq!(ui.app().count, 0);
+    }
+
+    #[test]
+    fn an_x_if_on_the_root_is_refused() {
         let mut template = module();
-        template.nodes[4].content = Content::If { cond: ExprIdx(0) };
-        template.bindings.remove(1); // the label's text binding
+        template.nodes[0].content = Content::If { cond: ExprIdx(0) };
         let result = Headless::new(template, Counter::default());
-        assert_eq!(result.err(), Some(MountError::Unsupported("x-if")));
+        assert_eq!(
+            result.err(),
+            Some(MountError::Unsupported("x-if on the root"))
+        );
     }
 
     #[test]
@@ -393,6 +511,22 @@ mod tests {
     }
 
     #[test]
+    fn text_is_clipped_to_its_box() {
+        let mut ui = app();
+        // Make the add button too narrow for "Add one", then look right of it.
+        let mut narrow = module();
+        narrow.styles[1].base[0] = cindra_ir::Decl::Width(cindra_ir::Length::Px(30.0));
+        let update = ui.view.replace_module(narrow).expect("replace");
+        ui.view
+            .paint(&mut ui.surface, update.damage.expect("full repaint"));
+
+        let button = rect(&ui, ADD_BUTTON);
+        assert_eq!(button.width(), 30);
+        let beside = IRect::new(button.x1, button.y0, button.x1 + 100, button.y1);
+        assert_eq!(light_pixels(&ui, beside), 0, "no text outside the button");
+    }
+
+    #[test]
     fn new_text_repaints_the_label() {
         let mut ui = app();
         let area = rect(&ui, LABEL);
@@ -401,5 +535,163 @@ mod tests {
         let update = ui.click(ADD_BUTTON).clone();
         assert_ne!(pixels_in(&ui, area), zero, "the 1 looks unlike the 0");
         assert!(update.damage.expect("damage").intersects(&area));
+    }
+
+    mod lists {
+        use super::super::roster::*;
+        use super::*;
+
+        fn app(count: u64) -> Headless<Roster> {
+            Headless::new(super::super::roster::module(), Roster::with_people(count))
+                .expect("the roster mounts")
+        }
+
+        fn inside(outer: &IRect, inner: &IRect) -> bool {
+            outer.x0 <= inner.x0
+                && outer.y0 <= inner.y0
+                && inner.x1 <= outer.x1
+                && inner.y1 <= outer.y1
+        }
+
+        fn names(ui: &Headless<Roster>) -> Vec<String> {
+            ui.texts(NAME)
+        }
+
+        #[test]
+        fn a_row_appears_for_each_item_in_order() {
+            let ui = app(3);
+            assert_eq!(names(&ui), ["Person 1", "Person 2", "Person 3"]);
+            assert_eq!(
+                ui.texts(NUMBER),
+                ["1", "2", "3"],
+                "the row number is the index + 1"
+            );
+
+            let rows = ui.nodes(ROW);
+            assert_eq!(rows.len(), 3);
+            // Each row is 28 tall with a 4 gap, one below the other.
+            assert_eq!(rows[1].abs_rect.y0 - rows[0].abs_rect.y0, 32);
+            assert_eq!(rows[2].abs_rect.y0 - rows[1].abs_rect.y0, 32);
+            assert!(ui.last_update().errors.is_empty());
+        }
+
+        #[test]
+        fn an_empty_list_makes_no_rows_and_a_new_item_makes_one() {
+            let mut ui = app(0);
+            assert!(ui.nodes(ROW).is_empty());
+
+            let update = ui.click(ADD).clone();
+            assert!(update.errors.is_empty());
+            assert_eq!(names(&ui), ["Person 1"]);
+            assert_eq!(update.work.layouts, 1);
+        }
+
+        #[test]
+        fn adding_keeps_the_rows_that_were_there() {
+            let mut ui = app(3);
+            let before: Vec<_> = ui.nodes(ROW).iter().map(|n| n.abs_rect).collect();
+            ui.click(ADD);
+            assert_eq!(names(&ui).len(), 4);
+            assert_eq!(names(&ui)[3], "Person 4");
+            let after: Vec<_> = ui.nodes(ROW).iter().map(|n| n.abs_rect).collect();
+            assert_eq!(before[..], after[..3], "the old rows did not move");
+        }
+
+        #[test]
+        fn removing_a_middle_row_renumbers_the_ones_after_it() {
+            let mut ui = app(4);
+            // The remove button of the second row.
+            let update = ui.click_nth(REMOVE, 1).clone();
+            assert!(update.errors.is_empty());
+            assert_eq!(names(&ui), ["Person 1", "Person 3", "Person 4"]);
+            assert_eq!(ui.texts(NUMBER), ["1", "2", "3"]);
+            assert_eq!(ui.app().people.len(), 3);
+        }
+
+        #[test]
+        fn a_click_runs_with_the_arguments_of_its_own_row() {
+            let mut ui = app(3);
+            ui.click_nth(ROW, 2);
+            assert_eq!(ui.app().selected, 3);
+            ui.click_nth(ROW, 0);
+            assert_eq!(ui.app().selected, 1);
+        }
+
+        #[test]
+        fn a_class_and_an_x_if_inside_a_row_follow_the_row() {
+            let mut ui = app(3);
+            assert!(ui.nodes(STAR).is_empty());
+
+            ui.click_nth(ROW, 1);
+            let rows = ui.nodes(ROW);
+            let middle = rows[1].abs_rect;
+            let other = rows[0].abs_rect;
+            assert_eq!(
+                ui.surface()
+                    .rgb((middle.x1 - 4) as u32, middle.y0 as u32 + 2),
+                ROW_SELECTED
+            );
+            assert_eq!(
+                ui.surface().rgb((other.x1 - 4) as u32, other.y0 as u32 + 2),
+                ROW_BASE
+            );
+            // The star is in the selected row only, after its remove button.
+            let stars = ui.nodes(STAR);
+            assert_eq!(stars.len(), 1);
+            assert!(inside(&middle, &stars[0].abs_rect));
+            let remove = ui.nodes(REMOVE)[1].abs_rect;
+            assert!(stars[0].abs_rect.x0 >= remove.x1);
+
+            // Selecting another row moves both.
+            ui.click_nth(ROW, 2);
+            assert_eq!(ui.nodes(STAR).len(), 1);
+            let last = ui.nodes(ROW)[2].abs_rect;
+            assert!(inside(&last, &ui.nodes(STAR)[0].abs_rect));
+        }
+
+        #[test]
+        fn selecting_runs_the_class_bindings_and_conditions_of_every_row_only() {
+            let mut ui = app(5);
+            let update = ui.click_nth(ROW, 3).clone();
+            // `selected` is read by each row's class binding and each row's
+            // `x-if`. Names and numbers read the list, which did not change.
+            assert_eq!(update.work.bindings_run, 5 + 5);
+        }
+
+        #[test]
+        fn reversing_the_list_reorders_the_rows() {
+            let mut ui = app(3);
+            ui.view
+                .state_mut()
+                .call(cindra_ir::ActionIdx(3), &[])
+                .expect("reverse");
+            let update = ui.view.state_changed();
+            assert!(update.errors.is_empty());
+            let damage = update.damage.expect("repaint");
+            ui.view.paint(&mut ui.surface, damage);
+            assert_eq!(names(&ui), ["Person 3", "Person 2", "Person 1"]);
+            assert_eq!(ui.texts(NUMBER), ["1", "2", "3"]);
+        }
+
+        #[test]
+        fn two_rows_with_the_same_key_change_nothing() {
+            let mut ui = app(2);
+            ui.view.state_mut().set_id(1, 1);
+            let update = ui.view.state_changed();
+            assert_eq!(update.errors, vec![crate::view::EvalError::DuplicateKey]);
+            assert_eq!(names(&ui).len(), 2);
+        }
+
+        #[test]
+        fn removing_every_row_leaves_the_tree_empty() {
+            let mut ui = app(3);
+            for _ in 0..3 {
+                ui.click_nth(REMOVE, 0);
+            }
+            assert!(ui.nodes(ROW).is_empty());
+            assert!(ui.last_update().errors.is_empty());
+            ui.click(ADD);
+            assert_eq!(names(&ui), ["Person 4"]);
+        }
     }
 }

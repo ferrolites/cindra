@@ -98,6 +98,13 @@ pub trait UiState {
     /// Reads the value at `field`, then along `steps`.
     fn read(&self, field: FieldIdx, steps: &[StateStep]) -> Result<Value<'_>, StateError>;
 
+    /// How many items the list at `field`, then along `steps`, holds.
+    ///
+    /// Apps with no lists need not write this.
+    fn len(&self, _field: FieldIdx, _steps: &[StateStep]) -> Result<usize, StateError> {
+        Err(StateError::NoSuchField)
+    }
+
     /// Runs an action with its arguments.
     fn call(&mut self, action: ActionIdx, args: &[Value<'static>]) -> Result<(), StateError>;
 

@@ -11,14 +11,21 @@ use cindra_ir::*;
 
 use crate::state::{StateError, StateStep, UiState, Value};
 
-/// The key of the "add one" button.
-pub const ADD_BUTTON: NodeKey = NodeKey(2);
-/// The key of the button that opens the panel.
-pub const OPEN_BUTTON: NodeKey = NodeKey(3);
-/// The key of the panel, shown while `open` is true.
-pub const PANEL: NodeKey = NodeKey(4);
-/// The key of the label that shows the count.
-pub const LABEL: NodeKey = NodeKey(5);
+/// The `id` of the root box.
+pub const ROOT: &str = "root";
+/// The `id` of the "add one" button.
+pub const ADD_BUTTON: &str = "add";
+/// The `id` of the button that opens the panel.
+pub const OPEN_BUTTON: &str = "open";
+/// The `id` of the panel, shown while `open` is true.
+pub const PANEL: &str = "panel";
+/// The `id` of the label that shows the count.
+pub const LABEL: &str = "label";
+/// The `id` of the `x-if` that holds the note, on while the panel is open.
+pub const WHEN_OPEN: &str = "when-open";
+/// The `id` of the note: a second copy of the count that exists only while the
+/// panel is open.
+pub const NOTE: &str = "note";
 
 /// Colours the module gives the add button, to check against painted pixels.
 pub const ADD_BASE: [u8; 3] = [0x25, 0x63, 0xeb];
@@ -109,9 +116,9 @@ impl UiState for Counter {
     }
 }
 
-fn element(key: NodeKey, end: u32, style: u32, text: Option<u32>) -> IrNode {
+fn element(id: &str, end: u32, style: u32, text: Option<u32>) -> IrNode {
     IrNode {
-        key,
+        key: NodeKey::from_id(id),
         parent: Some(NodeIdx(0)),
         end: NodeIdx(end),
         content: Content::Element {
@@ -126,8 +133,8 @@ fn element(key: NodeKey, end: u32, style: u32, text: Option<u32>) -> IrNode {
 /// label, in that order. The buttons carry fixed text and the label shows the
 /// count.
 ///
-/// Positions: nodes 0 to 4 are the root, add, open, panel, label. Expression 0
-/// reads `open` and expression 1 reads `count`.
+/// Positions: nodes 0 to 6 are the root, add, open, panel, label, the `x-if` and
+/// the note inside it. Expression 0 reads `open` and expression 1 reads `count`.
 pub fn module() -> IrModule {
     let read = |field| Expr::Path {
         root: Root::Field(FieldIdx(field)),
@@ -151,9 +158,9 @@ pub fn module() -> IrModule {
         strings: vec!["Add one".into(), "Toggle panel".into()],
         nodes: vec![
             IrNode {
-                key: NodeKey(1),
+                key: NodeKey::from_id(ROOT),
                 parent: None,
-                end: NodeIdx(5),
+                end: NodeIdx(7),
                 content: Content::Element {
                     kind: NodeKind::Box,
                     text: None,
@@ -164,6 +171,23 @@ pub fn module() -> IrModule {
             element(OPEN_BUTTON, 3, 2, Some(1)),
             element(PANEL, 4, 3, None),
             element(LABEL, 5, 4, None),
+            IrNode {
+                key: NodeKey::from_id(WHEN_OPEN),
+                parent: Some(NodeIdx(0)),
+                end: NodeIdx(7),
+                content: Content::If { cond: ExprIdx(0) },
+                style: StyleIdx(0),
+            },
+            IrNode {
+                key: NodeKey::from_id(NOTE),
+                parent: Some(NodeIdx(5)),
+                end: NodeIdx(7),
+                content: Content::Element {
+                    kind: NodeKind::Box,
+                    text: None,
+                },
+                style: StyleIdx(6),
+            },
         ],
         styles: vec![
             // 0: the root
@@ -203,6 +227,11 @@ pub fn module() -> IrModule {
                 base: vec![Decl::Background(Color(ADD_OPEN))],
                 variants: vec![],
             },
+            // 6: the note
+            Style {
+                base: vec![Decl::FontSize(20.0), Decl::FlexShrink(0.0)],
+                variants: vec![],
+            },
         ],
         exprs: vec![read(1), read(0)],
         bindings: vec![
@@ -220,6 +249,11 @@ pub fn module() -> IrModule {
                 node: NodeIdx(1),
                 target: Target::Class(StyleIdx(5)),
                 expr: ExprIdx(0),
+            },
+            Binding {
+                node: NodeIdx(6),
+                target: Target::Text,
+                expr: ExprIdx(1),
             },
         ],
         events: vec![

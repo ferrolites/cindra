@@ -11,10 +11,10 @@
 //!
 //! | File | Job |
 //! | --- | --- |
-//! | `mount` | Creates tree nodes from the module's nodes |
+//! | `mount` | Creates and removes tree nodes, one per place a module node appears |
 //! | `style` | Turns the module's styles into layout and paint settings |
 //! | `eval` | Works out an expression's value |
-//! | `bindings` | Applies values to nodes and re-runs what depends on a change |
+//! | `bindings` | Applies values to nodes, re-runs what depends on a change, and keeps `x-if` and `x-for` in step |
 
 mod bindings;
 pub mod eval;
@@ -27,7 +27,7 @@ use cindra_ir::{Action, ActionIdx, Event, IrModule, NodeKey, ValidateError};
 use vello_cpu::Resources;
 
 pub use eval::EvalError;
-use mount::{Live, mount};
+use mount::Live;
 
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
@@ -65,7 +65,7 @@ pub enum Input {
 /// changed was recomputed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Work {
-    /// Bindings whose expression was evaluated.
+    /// Bindings and `x-if` conditions whose expression was evaluated.
     pub bindings_run: u32,
     /// Times layout ran.
     pub layouts: u32,
@@ -119,19 +119,18 @@ impl<S: UiState> View<S> {
     /// A module that fails the check never reaches the tree.
     pub fn new(module: IrModule, state: S) -> Result<Self, MountError> {
         module.validate(&S::table()).map_err(MountError::Invalid)?;
-        let live = mount(module, DEFAULT_SIZE)?;
+        let mut live = Live::new(module, DEFAULT_SIZE)?;
+        let mut update = Update::default();
+        live.populate(&state, &mut update);
+        if let Some(error) = update.errors.into_iter().next() {
+            return Err(MountError::Eval(error));
+        }
         let mut view = View {
             live,
             state,
             painter: None,
             resources: Resources::new(),
         };
-
-        let mut update = Update::default();
-        view.run_all_bindings(&mut update);
-        if let Some(error) = update.errors.into_iter().next() {
-            return Err(MountError::Eval(error));
-        }
         view.finish(Update::default());
         Ok(view)
     }
@@ -159,7 +158,7 @@ impl<S: UiState> View<S> {
     /// arriving.
     pub fn state_changed(&mut self) -> Update {
         let mut update = Update::default();
-        self.run_changed_bindings(&mut update);
+        self.react(&mut update);
         self.finish(update)
     }
 
@@ -211,15 +210,15 @@ impl<S: UiState> View<S> {
     pub fn replace_module(&mut self, module: IrModule) -> Result<Update, MountError> {
         module.validate(&S::table()).map_err(MountError::Invalid)?;
         let size = self.live.tree.size();
-        let fresh = mount(module, size)?;
-        let old = std::mem::replace(&mut self.live, fresh);
+        let mut fresh = Live::new(module, size)?;
 
+        // Built beside the old one, so a module that fails changes nothing.
         let mut update = Update::default();
-        self.run_all_bindings(&mut update);
+        fresh.populate(&self.state, &mut update);
         if let Some(error) = update.errors.into_iter().next() {
-            self.live = old;
             return Err(MountError::Eval(error));
         }
+        self.live = fresh;
 
         let mut update = self.finish(Update::default());
         update.damage = Some(self.full_damage());
@@ -246,18 +245,69 @@ impl<S: UiState> View<S> {
     /// A node, found by the key the module gave it.
     pub fn node(&self, key: NodeKey) -> Option<&Node> {
         let position = self.live.by_key.get(&key)?;
-        Some(self.live.tree.node(self.live.ids[position.0 as usize]))
+        Some(
+            self.live
+                .tree
+                .node(self.live.first_tree(position.0 as usize)?),
+        )
+    }
+
+    /// Every place a node appears, top to bottom and then left to right. A node
+    /// inside an `x-for` appears once for each row.
+    pub fn nodes(&self, key: NodeKey) -> Vec<&Node> {
+        let Some(position) = self.live.by_key.get(&key) else {
+            return Vec::new();
+        };
+        let mut found: Vec<&Node> = self
+            .live
+            .trees(position.0 as usize)
+            .into_iter()
+            .map(|id| self.live.tree.node(id))
+            .collect();
+        found.sort_by_key(|node| (node.abs_rect.y0, node.abs_rect.x0));
+        found
+    }
+
+    /// The text at every place a node appears, in the order of [`nodes`](Self::nodes).
+    pub fn texts(&self, key: NodeKey) -> Vec<&str> {
+        let Some(position) = self.live.by_key.get(&key) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(IRect, &str)> = self
+            .live
+            .trees(position.0 as usize)
+            .into_iter()
+            .map(|id| {
+                (
+                    self.live.tree.node(id).abs_rect,
+                    self.live.tree.text(id).unwrap_or(""),
+                )
+            })
+            .collect();
+        found.sort_by_key(|(rect, _)| (rect.y0, rect.x0));
+        found.into_iter().map(|(_, text)| text).collect()
     }
 
     /// The text a node shows, whether it came from the module or a binding.
     pub fn text(&self, key: NodeKey) -> Option<&str> {
         let position = self.live.by_key.get(&key)?;
-        self.live.tree.text(self.live.ids[position.0 as usize])
+        self.live
+            .tree
+            .text(self.live.first_tree(position.0 as usize)?)
+    }
+
+    /// Runs what depends on the fields the app says have changed.
+    fn react(&mut self, update: &mut Update) {
+        let changed = self.state.take_changed();
+        self.live.react(&self.state, &changed, update);
     }
 
     /// Runs the actions bound to a click on `clicked`, then what they changed.
     fn click(&mut self, clicked: NodeId, update: &mut Update) {
-        let node = self.live.tree.node(clicked).payload;
+        // The tree node says which occurrence of which module node it is, so a
+        // click on a row works out its arguments from that row.
+        let occ = self.live.tree.node(clicked).payload as usize;
+        let node = self.live.occ(occ).node as u32;
 
         // Arguments are worked out first and owned, so the app can then change.
         let mut calls: Vec<(ActionIdx, Vec<Value<'static>>)> = Vec::new();
@@ -268,8 +318,9 @@ impl<S: UiState> View<S> {
             }
             let Action::Call(action, arguments) = &event.action;
             let mut values = Vec::with_capacity(arguments.len());
+            let scope = self.live.scope(Some(occ));
             for argument in arguments {
-                match eval::eval(&self.live.module.exprs, &self.state, *argument) {
+                match eval::eval(&self.live.module.exprs, &self.state, &scope, *argument) {
                     Ok(value) => values.push(value.into_owned()),
                     Err(error) => {
                         update.errors.push(error);
@@ -285,7 +336,7 @@ impl<S: UiState> View<S> {
                 update.errors.push(EvalError::State(error));
             }
         }
-        self.run_changed_bindings(update);
+        self.react(update);
     }
 
     /// Lays out if anything moved and collects what needs repainting.
