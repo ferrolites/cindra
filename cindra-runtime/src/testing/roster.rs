@@ -5,6 +5,7 @@
 //! number and name, a remove button, and a star while the person is selected.
 //! It stands in for what the derive and the HTML compiler will produce, and it is
 //! also what the stress test runs at large sizes.
+//! This will probably get removed in near future...
 
 use cindra_ir::*;
 
