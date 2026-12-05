@@ -18,6 +18,7 @@
 
 mod bindings;
 pub mod eval;
+mod menu;
 mod mount;
 pub(crate) mod style;
 
@@ -27,6 +28,7 @@ use cindra_ir::{Action, ActionIdx, Event, IrModule, NodeKey, Target, ValidateErr
 use vello_cpu::Resources;
 
 pub use eval::EvalError;
+use menu::{Command, Menu};
 use mount::Live;
 
 use crate::render::{Painter, Surface};
@@ -41,7 +43,7 @@ const MAX_SETTLE: usize = 6;
 const DEFAULT_SIZE: (u32, u32) = (800, 600);
 
 /// Something that happened, in the runtime's own terms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     /// The pointer moved to this pixel.
     PointerMoved {
@@ -54,6 +56,14 @@ pub enum Input {
     PointerLeft,
     /// The main button went down.
     PointerPressed,
+    /// The main button went down with Shift held: extend the selection.
+    PointerShiftPressed,
+    /// The press just made was the second of a double click.
+    DoubleClick,
+    /// The other button went down: offer a menu.
+    ContextMenu,
+    /// Escape: put away whatever is open.
+    Dismiss,
     /// The main button came up.
     PointerReleased,
     /// A character was typed.
@@ -62,6 +72,17 @@ pub enum Input {
     Edit(Edit),
     /// Tab: focus the next input.
     FocusNext,
+    /// An input method's unfinished text. Empty when it gives up.
+    Compose {
+        /// What to show at the caret.
+        text: String,
+        /// The part of it the input method has selected, as byte positions.
+        cursor: Option<(usize, usize)>,
+    },
+    /// An input method's finished text.
+    Commit(String),
+    /// Text from the clipboard, for the focused input.
+    Paste(String),
     /// The wheel or touchpad moved. Positive shows what is further down.
     Wheel {
         /// Pixels to scroll by.
@@ -93,9 +114,23 @@ pub struct Update {
     pub damage: Option<IRect>,
     /// How much work it took.
     pub work: Work,
+    /// Something the view needs the platform to do with the clipboard.
+    pub clipboard: Option<ClipboardRequest>,
     /// Expressions or actions that failed. The value they would have set is left
     /// as it was.
     pub errors: Vec<EvalError>,
+}
+
+/// A clipboard command chosen from the menu. The platform carries it out and
+/// answers with the inputs a key press would have sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardRequest {
+    /// Put this text on the clipboard.
+    Copy(String),
+    /// The same, then delete the selection, but only if the copy worked.
+    Cut(String),
+    /// Send what is on the clipboard as [`Input::Paste`].
+    Paste,
 }
 
 /// Why a module could not be put on screen.
@@ -126,6 +161,8 @@ pub struct View<S: UiState> {
     live: Live,
     state: S,
     painter: Option<Painter>,
+    /// The open right-click menu.
+    menu: Option<Menu>,
     resources: Resources,
 }
 
@@ -144,6 +181,7 @@ impl<S: UiState> View<S> {
             live,
             state,
             painter: None,
+            menu: None,
             resources: Resources::new(),
         };
         view.finish(Update::default());
@@ -154,20 +192,67 @@ impl<S: UiState> View<S> {
     /// on the fields that changed, and lays out only if something moved.
     pub fn handle(&mut self, input: Input) -> Update {
         let mut update = Update::default();
+        // Most things put the menu away; moving to it and clicking it do not.
+        let keeps_menu = match input {
+            Input::PointerMoved { .. } | Input::PointerLeft | Input::PointerReleased => true,
+            Input::PointerPressed => self.over_menu(),
+            _ => false,
+        };
+        if !keeps_menu {
+            self.close_menu();
+        }
+        let on_menu = self.over_menu();
         let tree = &mut self.live.tree;
         match input {
-            Input::PointerMoved { x, y } => tree.cursor_moved(x, y),
+            Input::PointerMoved { x, y } => {
+                tree.cursor_moved(x, y);
+                tree.drag_select();
+            }
             Input::PointerLeft => tree.cursor_left(),
             Input::PointerPressed => {
-                tree.focus_under_cursor();
+                // A press on the menu leaves the input it belongs to focused.
+                if !on_menu {
+                    tree.focus_under_cursor();
+                }
                 tree.press();
             }
+            Input::PointerShiftPressed => {
+                if tree.focus().is_some() && tree.under_cursor() == tree.focus() {
+                    tree.extend_selection();
+                } else {
+                    tree.focus_under_cursor();
+                }
+                tree.press();
+            }
+            Input::DoubleClick => tree.select_word(),
+            Input::ContextMenu => self.open_menu(),
+            // Closing the menu above is all there is to do.
+            Input::Dismiss => {}
             Input::Char(c) => self.edit(Edit::Insert(c), &mut update),
             Input::Edit(edit) => self.edit(edit, &mut update),
             Input::FocusNext => tree.focus_next(),
+            Input::Compose { text, cursor } => tree.compose(&text, cursor),
+            Input::Paste(text) => {
+                if let Some(typed) = tree.paste(&text) {
+                    self.write_back(typed, &mut update);
+                }
+            }
+            Input::Commit(text) => {
+                if let Some(typed) = tree.commit(&text) {
+                    self.write_back(typed, &mut update);
+                }
+            }
             Input::PointerReleased => {
                 if let Some(clicked) = tree.release() {
-                    self.click(clicked, &mut update);
+                    match &self.menu {
+                        Some(menu) if menu.contains(clicked) => {
+                            if let Some(command) = menu.command(clicked) {
+                                self.close_menu();
+                                self.run_command(command, &mut update);
+                            }
+                        }
+                        _ => self.click(clicked, &mut update),
+                    }
                 }
             }
             Input::Wheel { dy } => {
@@ -243,6 +328,8 @@ impl<S: UiState> View<S> {
             return Err(MountError::Eval(error));
         }
         self.live = fresh;
+        // Its nodes went with the old tree.
+        self.menu = None;
 
         let mut update = self.finish(Update::default());
         update.damage = Some(self.full_damage());
@@ -320,12 +407,73 @@ impl<S: UiState> View<S> {
             .text(self.live.first_tree(position.0 as usize)?)
     }
 
-    /// Edits the focused input and, if its string changed, writes it where the
-    /// input's `x-model` says.
+    fn over_menu(&self) -> bool {
+        let under = self.live.tree.under_cursor();
+        self.menu
+            .as_ref()
+            .zip(under)
+            .is_some_and(|(menu, under)| menu.contains(under))
+    }
+
+    /// Opens the menu at the pointer if it is on a text input.
+    fn open_menu(&mut self) {
+        // The input is focused first, keeping any selection if it already was.
+        let tree = &mut self.live.tree;
+        if tree.under_cursor() != tree.focus() {
+            tree.focus_under_cursor();
+        }
+        if let (Some(_), Some((x, y))) = (tree.focus(), tree.cursor()) {
+            self.menu = Some(Menu::open(tree, x, y));
+        }
+    }
+
+    fn close_menu(&mut self) {
+        if let Some(menu) = self.menu.take() {
+            menu.close(&mut self.live.tree);
+        }
+    }
+
+    fn run_command(&mut self, command: Command, update: &mut Update) {
+        let selected = self
+            .live
+            .tree
+            .selected_text()
+            .filter(|text| !text.is_empty())
+            .map(str::to_string);
+        match command {
+            Command::Undo => self.edit(Edit::Undo, update),
+            Command::SelectAll => self.edit(Edit::SelectAll, update),
+            Command::Copy => update.clipboard = selected.map(ClipboardRequest::Copy),
+            Command::Cut => update.clipboard = selected.map(ClipboardRequest::Cut),
+            Command::Paste => update.clipboard = Some(ClipboardRequest::Paste),
+        }
+    }
+
+    /// Where the right-click menu is, while it is open.
+    pub fn menu_area(&self) -> Option<IRect> {
+        let menu = self.menu.as_ref()?;
+        Some(self.live.tree.node(menu.panel()).abs_rect)
+    }
+
+    /// The text selected in the focused input, for copying.
+    pub fn selected_text(&self) -> Option<&str> {
+        self.live.tree.selected_text()
+    }
+
+    /// The focused input's caret, or `None` when no input has the keys.
+    pub fn caret_area(&self) -> Option<IRect> {
+        self.live.tree.caret_area()
+    }
+
+    /// Edits the focused input.
     fn edit(&mut self, edit: Edit, update: &mut Update) {
-        let Some((id, content)) = self.live.tree.edit(edit) else {
-            return;
-        };
+        if let Some(typed) = self.live.tree.edit(edit) {
+            self.write_back(typed, update);
+        }
+    }
+
+    /// Writes an input's new string where its `x-model` says.
+    fn write_back(&mut self, (id, content): (NodeId, String), update: &mut Update) {
         let occ = self.live.tree.node(id).payload as usize;
         let node = self.live.occ(occ).node;
         let model = self.live.node_bindings[node]

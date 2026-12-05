@@ -37,6 +37,13 @@ released yet; until 1.0, any release may break the API.
 - Text inputs: `x-model` (`Target::Model`) writes what is typed back through
   `UiState::set`. Click or Tab to focus; typing, deleting, moving and selecting
   with the keyboard work, on one line. `examples/ir_form.rs` shows it.
+- Dragging selects text in an input. Input method (IME) composition is shown at
+  the caret and written to the app only once committed.
+- Copy, cut and paste in text inputs, through `arboard`. Pasted text is kept to\n  one line. On Linux this is the X11 clipboard (XWayland under Wayland).\n- Undo and redo (a word at a time), double click to select a word, Shift-click to
+  extend, and a right-click menu drawn by the runtime.
+- `cindra-compiler` compiles static HTML with Tailwind-style utility classes into
+  an `IrModule`, with `line:column` errors for anything outside the subset.
+  `cargo run -p cindra-compiler --example show` opens a file in a window.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 

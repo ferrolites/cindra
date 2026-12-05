@@ -1,8 +1,20 @@
-# Cindra
+<div align="center">
 
-Native desktop apps in Rust, with the UI written in HTML. No webview, no
-JavaScript, and no GPU context just to draw some buttons.
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/cindra-lockup-dark.svg">
+    <img src="assets/logo/cindra-lockup.svg" alt="Cindra" width="372">
+  </picture>
+</h1>
 
+**Native desktop apps in Rust, with the UI written in HTML.**<br>
+No webview, no JavaScript, and no GPU context just to draw some buttons.
+
+[Why](#why) · [Try it](#what-you-can-run-today) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+> [!WARNING]
 > **Cindra is very young.** Today it can lay out boxes, handle hover and clicks,
 > and repaint only what changed. It can't read HTML or draw text yet....
 
@@ -26,7 +38,7 @@ So Cindra takes the parts of the web that are nice to write and leaves the rest.
 
 ## What it should look like
 
-This is the goal
+This is the goal, not what works today.
 
 ```html
 <main class="p-6 flex flex-col gap-4">
@@ -72,12 +84,14 @@ grow. The target for a real app is 25 MB or less at idle.
 
 ## Where it's going
 
-- [x] Window, CPU rendering and dirty-region repaint
-- [x] Flexbox layout, hover and click
-- [ ] Text, input editing, IME and accessibility
-- [ ] Smooth scrolling through 10,000 rows
-- [ ] HTML/CSS compiler and state macros
-- [ ] Hot reload and the `cindra` CLI
+| Status | Milestone |
+| :----: | --------- |
+| ✅ | Window, CPU rendering and dirty-region repaint |
+| ✅ | Flexbox layout, hover and click |
+| ⬜ | Text, input editing, IME and accessibility |
+| ⬜ | Smooth scrolling through 10,000 rows |
+| ⬜ | HTML/CSS compiler and state macros |
+| ⬜ | Hot reload and the `cindra` CLI |
 
 See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
 the [technical spec](TechSpecs.md) and the
@@ -93,3 +107,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 distribute changes to Cindra's own files, share them.
 
 The command-line tool in `cindra-cli` is [GPL-3.0-only](cindra-cli/LICENSE).
+
+The Cindra logo is not covered by these licenses. It is
+[CC BY-ND 4.0](assets/logo/LICENSE.md): use it with credit, but don't alter it.

@@ -16,13 +16,13 @@ No dates. Order can change as we learn things. Design details are in the
 - `x-show`, class bindings and click events
 - `x-if`, and `x-for` with keyed rows
 - Scroll containers with a virtualized list (rows of one height)
-- Single-line text inputs with `x-model`, keyboard editing only
+- Single-line text inputs with `x-model`: keyboard editing, drag selection, IME, the clipboard, undo and a right-click menu
 
 ## Next
 
-1. IME composition, clipboard and mouse selection in text inputs
-2. Accessibility
-3. State macros, HTML/CSS compiler and hot reload
+1. Accessibility
+2. State macros, HTML/CSS compiler and hot reload (static markup compiles; see
+   [the plan](COMPILER_PLAN.md))
 
 ## Phase 1 gate
 

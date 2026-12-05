@@ -834,6 +834,7 @@ mod tests {
         use super::super::form::*;
         use super::*;
         use crate::ui::{Edit, Motion};
+        use crate::view::ClipboardRequest;
 
         fn app(tags: &[&str]) -> Headless<Form> {
             Headless::new(super::super::form::module(), Form::with_tags(tags))
@@ -970,6 +971,225 @@ mod tests {
             let beside = IRect::new(area.x1, area.y0, area.x1 + 60, area.y1);
             assert_eq!(light_in(&ui, beside), 0);
             assert!(light_in(&ui, area) > 20);
+        }
+
+        #[test]
+        fn composed_text_is_written_only_once_committed() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "a");
+
+            ui.handle(Input::Compose {
+                text: "ni".into(),
+                cursor: Some((2, 2)),
+            });
+            assert_eq!(ui.app().name, "a", "not written while composing");
+            // Keys belong to the input method meanwhile, and the app cannot pull
+            // the text away.
+            key(&mut ui, Edit::Backspace { word: false });
+            ui.change(|form| form.rename("other"));
+            assert_eq!(ui.text(NAME), Some("a"));
+
+            ui.handle(Input::Compose {
+                text: String::new(),
+                cursor: None,
+            });
+            ui.handle(Input::Commit("\u{4f60}".into()));
+            assert_eq!(ui.app().name, "a\u{4f60}");
+        }
+
+        #[test]
+        fn leaving_an_input_drops_what_was_being_composed() {
+            let mut ui = app(&["x"]);
+            ui.click(NAME);
+            ui.handle(Input::Compose {
+                text: "half".into(),
+                cursor: None,
+            });
+            ui.handle(Input::FocusNext);
+            ui.handle(Input::FocusNext);
+            type_in(&mut ui, "ok");
+            assert_eq!(ui.app().name, "ok");
+        }
+
+        #[test]
+        fn dragging_selects_and_typing_replaces_the_selection() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "hello");
+
+            let area = ui.node(NAME).unwrap().abs_rect;
+            let y = (area.y0 + area.y1) / 2;
+            ui.handle(Input::PointerMoved { x: area.x0 + 2, y });
+            ui.handle(Input::PointerPressed);
+            // Past the end of the text, and even outside the input.
+            ui.handle(Input::PointerMoved { x: area.x1 + 40, y });
+            ui.handle(Input::PointerReleased);
+
+            type_in(&mut ui, "bye");
+            assert_eq!(ui.app().name, "bye");
+        }
+
+        #[test]
+        fn paste_replaces_the_selection_and_stays_on_one_line() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "old");
+            key(&mut ui, Edit::SelectAll);
+            assert_eq!(ui.view.selected_text(), Some("old"), "what a copy takes");
+
+            ui.handle(Input::Paste("two\r\nlines\there".into()));
+            assert_eq!(ui.app().name, "twolines here");
+            assert_eq!(ui.text(ECHO), Some("twolines here"));
+        }
+
+        #[test]
+        fn a_cut_deletes_only_the_selection() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "abc");
+            // With nothing selected there is nothing to delete.
+            key(&mut ui, Edit::DeleteSelection);
+            assert_eq!(ui.app().name, "abc");
+
+            key(
+                &mut ui,
+                Edit::Move {
+                    to: Motion::Left,
+                    select: true,
+                },
+            );
+            assert_eq!(ui.view.selected_text(), Some("c"));
+            key(&mut ui, Edit::DeleteSelection);
+            assert_eq!(ui.app().name, "ab");
+        }
+
+        #[test]
+        fn pasting_with_no_input_focused_does_nothing() {
+            let mut ui = app(&[]);
+            ui.handle(Input::Paste("stray".into()));
+            assert_eq!(ui.app().name, "");
+            assert_eq!(ui.view.selected_text(), None);
+        }
+
+        #[test]
+        fn undo_takes_back_a_word_at_a_time_and_redo_returns_it() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "one two");
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "one ", "the second word");
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "one", "the space");
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "");
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "", "nothing left to undo");
+
+            key(&mut ui, Edit::Redo);
+            key(&mut ui, Edit::Redo);
+            key(&mut ui, Edit::Redo);
+            assert_eq!(ui.app().name, "one two");
+        }
+
+        #[test]
+        fn undo_restores_what_a_paste_replaced_and_forgets_app_changes() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "keep");
+            key(&mut ui, Edit::SelectAll);
+            ui.handle(Input::Paste("gone".into()));
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "keep");
+            assert_eq!(ui.view.selected_text(), Some("keep"), "selected again");
+
+            ui.change(|form| form.rename("theirs"));
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "theirs");
+        }
+
+        /// A point `dx` pixels into the name input.
+        fn point(ui: &mut Headless<Form>, dx: i32) {
+            let area = ui.node(NAME).unwrap().abs_rect;
+            ui.handle(Input::PointerMoved {
+                x: area.x0 + dx,
+                y: (area.y0 + area.y1) / 2,
+            });
+        }
+
+        #[test]
+        fn a_double_click_selects_a_word_and_shift_click_extends() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "alpha beta");
+
+            point(&mut ui, 14);
+            ui.handle(Input::PointerPressed);
+            ui.handle(Input::DoubleClick);
+            ui.handle(Input::PointerReleased);
+            assert_eq!(ui.view.selected_text(), Some("alpha"));
+
+            point(&mut ui, 9);
+            ui.handle(Input::PointerPressed);
+            ui.handle(Input::PointerReleased);
+            point(&mut ui, 200);
+            ui.handle(Input::PointerShiftPressed);
+            ui.handle(Input::PointerReleased);
+            assert_eq!(ui.view.selected_text(), Some("alpha beta"));
+        }
+
+        /// Opens the menu on the name input and clicks its `row`th command.
+        fn choose(ui: &mut Headless<Form>, row: i32) -> Option<ClipboardRequest> {
+            point(ui, 20);
+            ui.handle(Input::ContextMenu);
+            let menu = ui.view.menu_area().expect("a menu");
+            ui.handle(Input::PointerMoved {
+                x: menu.x0 + 20,
+                y: menu.y0 + 4 + row * 26 + 13,
+            });
+            ui.handle(Input::PointerPressed);
+            ui.handle(Input::PointerReleased).clipboard.clone()
+        }
+
+        #[test]
+        fn the_menu_runs_its_commands_and_closes() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "text");
+
+            assert_eq!(choose(&mut ui, 4), None, "select all");
+            assert_eq!(ui.view.selected_text(), Some("text"));
+            assert!(ui.view.menu_area().is_none());
+
+            assert_eq!(
+                choose(&mut ui, 2),
+                Some(ClipboardRequest::Copy("text".into()))
+            );
+            assert_eq!(
+                choose(&mut ui, 1),
+                Some(ClipboardRequest::Cut("text".into()))
+            );
+            assert_eq!(choose(&mut ui, 3), Some(ClipboardRequest::Paste));
+            choose(&mut ui, 0);
+            assert_eq!(ui.app().name, "", "undo");
+        }
+
+        #[test]
+        fn the_menu_is_put_away_by_other_input_and_only_opens_on_inputs() {
+            let mut ui = app(&[]);
+            point(&mut ui, 20);
+            ui.handle(Input::ContextMenu);
+            assert!(ui.view.menu_area().is_some());
+            ui.handle(Input::Dismiss);
+            assert!(ui.view.menu_area().is_none());
+
+            ui.handle(Input::ContextMenu);
+            ui.handle(Input::PointerMoved { x: 700, y: 500 });
+            ui.handle(Input::PointerPressed);
+            assert!(ui.view.menu_area().is_none(), "a press elsewhere");
+
+            ui.handle(Input::ContextMenu);
+            assert!(ui.view.menu_area().is_none(), "not on an input");
         }
 
         fn light_in(ui: &Headless<Form>, area: IRect) -> usize {

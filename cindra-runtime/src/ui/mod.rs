@@ -7,6 +7,7 @@
 mod arena;
 mod damage;
 mod geometry;
+mod history;
 mod input;
 mod layout;
 mod text;
@@ -161,6 +162,12 @@ impl UiTree {
         if self.focus == id {
             return;
         }
+        // A composition left behind is dropped, not typed.
+        if let (Some(old), Some(system)) = (self.focus, self.text_system.as_mut())
+            && let Some(block) = self.arena.node_mut(old).text.as_mut()
+        {
+            block.compose(system, "", None);
+        }
         for changed in [self.focus, id].into_iter().flatten() {
             let rect = self.arena.node(changed).abs_rect;
             self.damage.add(rect);
@@ -212,6 +219,120 @@ impl UiTree {
             let rect = node.abs_rect;
             self.damage.add(rect);
         }
+    }
+
+    /// Extends the selection to the pointer, while the button is held on the
+    /// focused input.
+    pub fn drag_select(&mut self) {
+        let (Some(id), Some((x, _))) = (self.focus, self.cursor) else {
+            return;
+        };
+        if self.active != Some(id) {
+            return;
+        }
+        let node = self.arena.node_mut(id);
+        let inside = (x - node.abs_rect.x0) as f32;
+        if let (Some(system), Some(block)) = (self.text_system.as_mut(), node.text.as_mut()) {
+            block.drag_to(system, inside);
+        }
+        let rect = node.abs_rect;
+        self.damage.add(rect);
+    }
+
+    /// Shows an input method's unfinished text in the focused input.
+    pub fn compose(&mut self, text: &str, cursor: Option<(usize, usize)>) {
+        let Some(id) = self.focus else {
+            return;
+        };
+        let node = self.arena.node_mut(id);
+        if let (Some(system), Some(block)) = (self.text_system.as_mut(), node.text.as_mut()) {
+            block.compose(system, text, cursor);
+        }
+        let rect = node.abs_rect;
+        self.damage.add(rect);
+    }
+
+    /// Types an input method's finished text into the focused input. Returns the
+    /// input and its new string if the string changed.
+    pub fn commit(&mut self, text: &str) -> Option<(NodeId, String)> {
+        let id = self.focus?;
+        let node = self.arena.node_mut(id);
+        let block = node.text.as_mut()?;
+        let changed = block.commit(self.text_system.as_mut()?, text);
+        let content = changed.then(|| block.content().to_owned());
+        let rect = node.abs_rect;
+        self.damage.add(rect);
+        content.map(|content| (id, content))
+    }
+
+    /// Selects the word under the pointer in the focused input.
+    pub fn select_word(&mut self) {
+        self.at_pointer(text::TextBlock::select_word);
+    }
+
+    /// Extends the focused input's selection to the pointer.
+    pub fn extend_selection(&mut self) {
+        self.at_pointer(text::TextBlock::extend_to);
+    }
+
+    /// Applies something to the focused input at the pointer, if it is on it.
+    fn at_pointer(&mut self, apply: fn(&mut text::TextBlock, &mut TextSystem, f32)) {
+        let (Some(id), Some((x, y))) = (self.focus, self.cursor) else {
+            return;
+        };
+        if self.hit_test(x, y) != Some(id) {
+            return;
+        }
+        let node = self.arena.node_mut(id);
+        let inside = (x - node.abs_rect.x0) as f32;
+        if let (Some(system), Some(block)) = (self.text_system.as_mut(), node.text.as_mut()) {
+            apply(block, system, inside);
+        }
+        let rect = node.abs_rect;
+        self.damage.add(rect);
+    }
+
+    /// Where the pointer is, while it is over the window.
+    pub fn cursor(&self) -> Option<(i32, i32)> {
+        self.cursor
+    }
+
+    /// The node under the pointer.
+    pub fn under_cursor(&self) -> Option<NodeId> {
+        let (x, y) = self.cursor?;
+        self.hit_test(x, y)
+    }
+
+    /// The text selected in the focused input.
+    pub fn selected_text(&self) -> Option<&str> {
+        self.arena.node(self.focus?).text.as_ref()?.selected()
+    }
+
+    /// Pastes into the focused input. Returns the input and its new string if the
+    /// string changed.
+    pub fn paste(&mut self, text: &str) -> Option<(NodeId, String)> {
+        let id = self.focus?;
+        let node = self.arena.node_mut(id);
+        let block = node.text.as_mut()?;
+        let changed = block.paste(self.text_system.as_mut()?, text);
+        let content = changed.then(|| block.content().to_owned());
+        let rect = node.abs_rect;
+        self.damage.add(rect);
+        content.map(|content| (id, content))
+    }
+
+    /// Where the focused input's caret is in the window, for an input method to
+    /// put its candidates beside.
+    pub fn caret_area(&self) -> Option<IRect> {
+        let node = self.arena.node(self.focus?);
+        let [x0, y0, x1, y1] = node.text.as_ref()?.caret_area()?;
+        let (x, y) = (node.abs_rect.x0, node.abs_rect.y0);
+        Some(IRect::new(
+            x + x0 as i32,
+            y + y0 as i32,
+            x + x1.ceil() as i32,
+            y + y1.ceil() as i32,
+        ))
     }
 
     /// Anything that needs a redraw?

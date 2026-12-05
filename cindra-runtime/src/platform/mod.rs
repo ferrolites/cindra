@@ -11,6 +11,7 @@
 //! | `event_loop` | The `winit` loop: input in, redraw requests out |
 //! | `frame` | A `softbuffer` buffer as a [`Surface`](crate::render::Surface) |
 
+mod clipboard;
 mod event_loop;
 mod frame;
 mod window;

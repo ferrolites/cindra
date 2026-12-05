@@ -7,16 +7,22 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use softbuffer::{Context, Surface as SbSurface};
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
+use super::clipboard::Clipboard;
 use super::frame::Frame;
+
+/// Two presses this close in time and place are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+const DOUBLE_CLICK_SLOP: f64 = 4.0;
 
 /// How far one notch of a mouse wheel scrolls, in pixels.
 const LINE_PIXELS: f32 = 40.0;
@@ -24,6 +30,7 @@ use super::window::{PlatformError, WindowConfig};
 use crate::state::UiState;
 use crate::ui::IRect;
 use crate::ui::{Edit, Motion};
+use crate::view::ClipboardRequest;
 use crate::view::{Input, View};
 
 /// Opens a window and drives the view until it closes.
@@ -39,6 +46,10 @@ pub fn run<S: UiState>(view: View<S>, config: WindowConfig) -> Result<(), Platfo
         pending: None,
         failure: None,
         modifiers: ModifiersState::empty(),
+        caret: None,
+        clipboard: Clipboard::default(),
+        pointer: (0.0, 0.0),
+        pressed: None,
     };
     event_loop
         .run_app(&mut host)
@@ -57,6 +68,13 @@ struct Host<S: UiState> {
     failure: Option<PlatformError>,
     /// Which of Shift, Control and the rest are held.
     modifiers: ModifiersState,
+    /// The caret the input method was last told about. `None` while it is off.
+    caret: Option<IRect>,
+    clipboard: Clipboard,
+    /// Where the pointer is.
+    pointer: (f64, f64),
+    /// When and where the last press was, to notice a double click.
+    pressed: Option<(Instant, (f64, f64))>,
 }
 
 impl<S: UiState> Host<S> {
@@ -74,6 +92,99 @@ impl<S: UiState> Host<S> {
         if let Some(damage) = update.damage {
             self.add_damage(damage);
         }
+        self.follow_caret();
+        if let Some(request) = update.clipboard {
+            self.use_clipboard(request);
+        }
+    }
+
+    fn use_clipboard(&mut self, request: ClipboardRequest) {
+        match request {
+            ClipboardRequest::Copy(text) => {
+                self.clipboard.set_text(&text);
+            }
+            ClipboardRequest::Cut(text) => {
+                if self.clipboard.set_text(&text) {
+                    self.dispatch(Input::Edit(Edit::DeleteSelection));
+                }
+            }
+            ClipboardRequest::Paste => {
+                if let Some(text) = self.clipboard.text() {
+                    self.dispatch(Input::Paste(text));
+                }
+            }
+        }
+    }
+
+    /// A press of the main button, which may extend a selection or be the second
+    /// of a double click.
+    fn press(&mut self) {
+        if self.modifiers.shift_key() {
+            self.dispatch(Input::PointerShiftPressed);
+            return;
+        }
+        let now = Instant::now();
+        let double = self.pressed.take().is_some_and(|(at, (x, y))| {
+            now.duration_since(at) < DOUBLE_CLICK
+                && (self.pointer.0 - x).abs() <= DOUBLE_CLICK_SLOP
+                && (self.pointer.1 - y).abs() <= DOUBLE_CLICK_SLOP
+        });
+        self.dispatch(Input::PointerPressed);
+        if double {
+            self.dispatch(Input::DoubleClick);
+        } else {
+            self.pressed = Some((now, self.pointer));
+        }
+    }
+
+    /// Copy, cut and paste, which need the operating system's clipboard. Returns
+    /// false for any other key.
+    fn clipboard_key(&mut self, event: &KeyEvent) -> bool {
+        let shortcut = self.modifiers.control_key() || self.modifiers.super_key();
+        // AltGr arrives as Control and Alt together, and types characters.
+        if !shortcut || self.modifiers.alt_key() || event.state != ElementState::Pressed {
+            return false;
+        }
+        let Key::Character(key) = &event.logical_key else {
+            return false;
+        };
+        let selected = self
+            .view
+            .selected_text()
+            .filter(|text| !text.is_empty())
+            .map(str::to_string);
+        let request = match key.to_ascii_lowercase().as_str() {
+            "c" => selected.map(ClipboardRequest::Copy),
+            "x" => selected.map(ClipboardRequest::Cut),
+            "v" => Some(ClipboardRequest::Paste),
+            _ => return false,
+        };
+        if let Some(request) = request {
+            self.use_clipboard(request);
+        }
+        true
+    }
+
+    /// Turns the input method on while an input has the keys, and tells it where
+    /// the caret is.
+    fn follow_caret(&mut self) {
+        let caret = self.view.caret_area();
+        let Some(window) = &self.window else {
+            return;
+        };
+        if caret == self.caret {
+            return;
+        }
+        if caret.is_some() != self.caret.is_some() {
+            window.set_ime_allowed(caret.is_some());
+        }
+        if let Some(area) = caret {
+            window.set_ime_cursor_area(
+                PhysicalPosition::new(area.x0, area.y0),
+                PhysicalSize::new(area.width().max(1), area.height().max(1)),
+            );
+        }
+        self.caret = caret;
     }
 
     fn add_damage(&mut self, damage: IRect) {
@@ -169,19 +280,27 @@ impl<S: UiState> ApplicationHandler for Host<S> {
                 self.add_damage(self.view.full_damage());
             }
 
-            WindowEvent::CursorMoved { position, .. } => self.dispatch(Input::PointerMoved {
-                x: position.x.floor() as i32,
-                y: position.y.floor() as i32,
-            }),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x, position.y);
+                self.dispatch(Input::PointerMoved {
+                    x: position.x.floor() as i32,
+                    y: position.y.floor() as i32,
+                });
+            }
             WindowEvent::CursorLeft { .. } => self.dispatch(Input::PointerLeft),
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
-            } => self.dispatch(match state {
-                ElementState::Pressed => Input::PointerPressed,
-                ElementState::Released => Input::PointerReleased,
-            }),
+            } => match state {
+                ElementState::Pressed => self.press(),
+                ElementState::Released => self.dispatch(Input::PointerReleased),
+            },
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => self.dispatch(Input::ContextMenu),
 
             WindowEvent::MouseWheel { delta, .. } => {
                 // A notch is a few lines; the sign is flipped, because turning the
@@ -197,10 +316,18 @@ impl<S: UiState> ApplicationHandler for Host<S> {
 
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             WindowEvent::KeyboardInput { event, .. } => {
+                if self.clipboard_key(&event) {
+                    return;
+                }
                 for input in key_inputs(&event, self.modifiers) {
                     self.dispatch(input);
                 }
             }
+
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.dispatch(Input::Compose { text, cursor });
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => self.dispatch(Input::Commit(text)),
 
             WindowEvent::RedrawRequested => self.paint(),
             _ => {}
@@ -221,6 +348,11 @@ fn key_inputs(event: &KeyEvent, modifiers: ModifiersState) -> Vec<Input> {
 
     let input = match &event.logical_key {
         Key::Named(NamedKey::Tab) => Input::FocusNext,
+        Key::Named(NamedKey::Escape) => Input::Dismiss,
+        Key::Character(c) if shortcut && c.eq_ignore_ascii_case("z") => {
+            Input::Edit(if select { Edit::Redo } else { Edit::Undo })
+        }
+        Key::Character(c) if shortcut && c.eq_ignore_ascii_case("y") => Input::Edit(Edit::Redo),
         Key::Named(NamedKey::Backspace) => Input::Edit(Edit::Backspace { word }),
         Key::Named(NamedKey::Delete) => Input::Edit(Edit::Delete { word }),
         Key::Named(NamedKey::ArrowLeft) => go(if word { Motion::WordLeft } else { Motion::Left }),

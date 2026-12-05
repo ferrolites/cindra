@@ -22,6 +22,7 @@ use parley::{
 use taffy::{AvailableSpace, Size};
 
 use super::Rgb;
+use super::history::{History, Run, Snapshot};
 
 /// What a node's text looks like when nothing says otherwise.
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
@@ -59,6 +60,12 @@ pub enum Edit {
     },
     /// Selects everything.
     SelectAll,
+    /// Deletes what is selected and nothing else, as a cut does.
+    DeleteSelection,
+    /// Takes back the last change.
+    Undo,
+    /// Brings back what was undone.
+    Redo,
 }
 
 /// Where a caret can move.
@@ -125,6 +132,8 @@ pub(crate) struct TextBlock {
     /// Set for a text input. It then holds the string, and `content` and `layout`
     /// above are kept as a copy of the string and unused.
     editor: Option<Box<PlainEditor<[u8; 4]>>>,
+    /// An input's undo and redo.
+    history: History,
 }
 
 impl TextBlock {
@@ -136,6 +145,7 @@ impl TextBlock {
             origin: (0.0, 0.0),
             width: 0.0,
             editor: None,
+            history: History::default(),
         }
     }
 
@@ -159,18 +169,186 @@ impl TextBlock {
         let Some(editor) = self.editor.as_mut() else {
             return false;
         };
+        // While an input method is composing, the keys are its own.
+        if editor.is_composing() {
+            return false;
+        }
+        if matches!(edit, Edit::Undo | Edit::Redo) {
+            return self.step_history(system, edit == Edit::Redo);
+        }
+        let before = snapshot(editor);
+        let selecting = before.anchor != before.focus;
         let mut driver = editor.driver(&mut system.fonts, &mut system.layouts);
         apply(&mut driver, edit);
-        editor.refresh_layout(&mut system.fonts, &mut system.layouts);
-        let changed = editor.raw_text() != self.content;
+        let changed = self.take_editor_text(system);
         if changed {
-            self.content = editor.raw_text().to_owned();
+            let run = match edit {
+                // A space ends the word being typed.
+                Edit::Insert(c) if !selecting && !c.is_whitespace() => Run::Typing,
+                Edit::Backspace { word: false } if !selecting => Run::Backspace,
+                Edit::Delete { word: false } if !selecting => Run::Delete,
+                _ => Run::Single,
+            };
+            self.history.record(before, run);
+        } else {
+            self.history.break_run();
         }
         changed
     }
 
+    /// Goes one step back or forward. Returns whether the string changed.
+    fn step_history(&mut self, system: &mut TextSystem, forward: bool) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        let now = snapshot(editor);
+        let to = if forward {
+            self.history.redo(now)
+        } else {
+            self.history.undo(now)
+        };
+        let Some(to) = to else {
+            return false;
+        };
+        editor.set_text(&to.text);
+        editor
+            .driver(&mut system.fonts, &mut system.layouts)
+            .select_byte_range(to.anchor, to.focus);
+        self.take_editor_text(system)
+    }
+
+    /// Selects from where the selection started to the pointer, as a click with
+    /// Shift held does.
+    pub(crate) fn extend_to(&mut self, system: &mut TextSystem, x: f32) {
+        self.history.break_run();
+        self.drag_to(system, x);
+    }
+
+    /// Selects the word at `x` pixels into the node, as a double click does.
+    pub(crate) fn select_word(&mut self, system: &mut TextSystem, x: f32) {
+        let x = x - self.origin.0 + self.slide();
+        self.history.break_run();
+        if let Some(editor) = self.editor.as_mut() {
+            let y = editor.get_font_size() / 2.0;
+            editor
+                .driver(&mut system.fonts, &mut system.layouts)
+                .select_word_at_point(x, y);
+            editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        }
+    }
+
+    /// Reshapes after an edit and copies the string out of the editor, leaving out
+    /// anything still being composed. Returns whether the string changed.
+    fn take_editor_text(&mut self, system: &mut TextSystem) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        let text = editor.text().to_string();
+        let changed = text != self.content;
+        if changed {
+            self.content = text;
+        }
+        changed
+    }
+
+    /// Shows what an input method is composing, in place at the caret. It is not
+    /// part of the string until it is committed. Empty text ends the composition.
+    pub(crate) fn compose(
+        &mut self,
+        system: &mut TextSystem,
+        text: &str,
+        cursor: Option<(usize, usize)>,
+    ) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        let mut driver = editor.driver(&mut system.fonts, &mut system.layouts);
+        if text.is_empty() {
+            driver.clear_compose();
+        } else {
+            driver.set_compose(text, cursor);
+        }
+        editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+    }
+
+    /// Types what an input method settled on. Returns whether the string changed.
+    pub(crate) fn commit(&mut self, system: &mut TextSystem, text: &str) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        editor
+            .driver(&mut system.fonts, &mut system.layouts)
+            .clear_compose();
+        let before = snapshot(editor);
+        editor
+            .driver(&mut system.fonts, &mut system.layouts)
+            .insert_or_replace_selection(text);
+        let changed = self.take_editor_text(system);
+        if changed {
+            self.history.record(before, Run::Single);
+        }
+        changed
+    }
+
+    /// The selected part of an input's text, if any.
+    pub(crate) fn selected(&self) -> Option<&str> {
+        self.editor.as_ref()?.selected_text()
+    }
+
+    /// Replaces the selection with pasted text. An input is one line, so line
+    /// breaks are dropped and tabs become spaces. Returns whether the string
+    /// changed.
+    pub(crate) fn paste(&mut self, system: &mut TextSystem, text: &str) -> bool {
+        let line: String = text
+            .chars()
+            .map(|c| if c == '\t' { ' ' } else { c })
+            .filter(|c| !c.is_control())
+            .collect();
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        if line.is_empty() || editor.is_composing() {
+            return false;
+        }
+        let before = snapshot(editor);
+        editor
+            .driver(&mut system.fonts, &mut system.layouts)
+            .insert_or_replace_selection(&line);
+        let changed = self.take_editor_text(system);
+        if changed {
+            self.history.record(before, Run::Single);
+        }
+        changed
+    }
+
+    /// Selects from where the selection started to `x` pixels into the node.
+    pub(crate) fn drag_to(&mut self, system: &mut TextSystem, x: f32) {
+        let x = x - self.origin.0 + self.slide();
+        if let Some(editor) = self.editor.as_mut() {
+            let y = editor.get_font_size() / 2.0;
+            editor
+                .driver(&mut system.fonts, &mut system.layouts)
+                .extend_selection_to_point(x, y);
+            editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        }
+    }
+
+    /// The caret of an input as `[x0, y0, x1, y1]` from the node's corner.
+    pub(crate) fn caret_area(&self) -> Option<[f32; 4]> {
+        let caret = self.editor.as_ref()?.cursor_geometry(CARET_WIDTH)?;
+        let (x, y) = (self.origin.0 - self.slide(), self.origin.1);
+        Some([
+            x + caret.x0 as f32,
+            y + caret.y0 as f32,
+            x + caret.x1 as f32,
+            y + caret.y1 as f32,
+        ])
+    }
+
     /// Puts an input's caret where the pointer is, `x` pixels into the node.
     pub(crate) fn caret_to(&mut self, system: &mut TextSystem, x: f32) {
+        self.history.break_run();
         let slide = self.slide();
         let origin = self.origin.0;
         if let Some(editor) = self.editor.as_mut() {
@@ -208,6 +386,11 @@ impl TextBlock {
 
     /// Returns whether anything changed.
     pub(crate) fn set_content(&mut self, content: &str) -> bool {
+        // A change from the app must not pull the text from under a composition.
+        // What the user commits is written over it.
+        if self.editor.as_ref().is_some_and(|e| e.is_composing()) {
+            return false;
+        }
         if self.content == content {
             return false;
         }
@@ -215,6 +398,8 @@ impl TextBlock {
         self.layout = None;
         if let Some(editor) = self.editor.as_mut() {
             editor.set_text(content);
+            // Undoing past a change the app made would undo the app.
+            self.history.clear();
         }
         true
     }
@@ -344,6 +529,15 @@ pub struct TextPaint<'a> {
     pub caret: Option<[f32; 4]>,
 }
 
+fn snapshot(editor: &PlainEditor<[u8; 4]>) -> Snapshot {
+    let selection = editor.raw_selection();
+    Snapshot {
+        text: editor.raw_text().to_owned(),
+        anchor: selection.anchor().index(),
+        focus: selection.focus().index(),
+    }
+}
+
 fn apply(driver: &mut PlainEditorDriver<'_, [u8; 4]>, edit: Edit) {
     match edit {
         // Inputs are one line, and control characters are not text.
@@ -354,6 +548,9 @@ fn apply(driver: &mut PlainEditorDriver<'_, [u8; 4]>, edit: Edit) {
         Edit::Delete { word: false } => driver.delete(),
         Edit::Delete { word: true } => driver.delete_word(),
         Edit::SelectAll => driver.select_all(),
+        Edit::DeleteSelection => driver.delete_selection(),
+        // Handled before the driver is made.
+        Edit::Undo | Edit::Redo => {}
         Edit::Move { to, select: false } => match to {
             Motion::Left => driver.move_left(),
             Motion::Right => driver.move_right(),
