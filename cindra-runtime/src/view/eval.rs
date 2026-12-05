@@ -15,44 +15,28 @@ use crate::state::{StateError, StateStep, UiState, Value};
 /// Why an expression had no value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EvalError {
-    /// An operand was the wrong kind of value for the operator.
     Type {
-        /// What the operator needed.
         expected: &'static str,
-        /// What it got.
         found: &'static str,
     },
-    /// Arithmetic went past the integer range.
     Overflow,
-    /// Uses something not implemented yet.
     Unsupported(&'static str),
-    /// An expression position that does not exist.
     BadIndex,
-    /// The app could not answer.
     State(StateError),
-    /// A loop variable was used where no loop gives it a value.
     NoLoop,
-    /// An `x-for` was given something that is not a list in the app's data.
     NotAList,
-    /// Two rows of an `x-for` have the same key.
     DuplicateKey,
-    /// A row key was not an integer or text.
     BadKey,
-    /// An `x-model` expression does not name a place in the app's data.
     NotAssignable,
 }
 
 /// Where a loop variable points.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
-    /// An item: the position of one row in the app's data.
     Item {
-        /// The field the list starts at.
         field: FieldIdx,
-        /// The moves from there to the item.
         steps: Vec<StateStep>,
     },
-    /// The number of the row, counting from 0.
     Index(usize),
 }
 
@@ -232,9 +216,7 @@ pub fn key_of<S: UiState>(
 /// What tells one row of an `x-for` from another.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// An integer key, such as an id.
     Int(i128),
-    /// A text key.
     Text(String),
 }
 

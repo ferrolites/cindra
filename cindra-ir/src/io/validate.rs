@@ -27,41 +27,23 @@ const MAX_LOCALS: u32 = 64;
 /// Why a module was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValidateError {
-    /// Compiled against a differently shaped app.
     Schema,
-    /// More nodes or expressions than allowed.
     TooLarge,
-    /// The node list does not describe a single tree, or it is too deep.
     Tree(NodeIdx),
-    /// Two nodes share a key.
     DuplicateKey(NodeIdx),
-    /// A style position points at nothing.
     MissingStyle(StyleIdx),
-    /// A string position points at nothing.
     MissingString(StrIdx),
-    /// A node position points at nothing.
     MissingNode(NodeIdx),
-    /// An expression position points at nothing.
     MissingExpr(ExprIdx),
-    /// A binding or event is attached to an `If` or `For`, not an element.
     NotAnElement(NodeIdx),
-    /// An event calls an action the app does not have.
     MissingAction(ActionIdx),
-    /// An event passes the wrong number of arguments.
     ArgumentCount(ActionIdx),
-    /// An expression refers to itself or to a later one.
     ExprOrder(ExprIdx),
-    /// An expression is too deep or too costly.
     ExprTooComplex(ExprIdx),
-    /// A path starts at a field the app does not have.
     MissingField(FieldIdx),
-    /// A loop variable's number is too high.
     BadLocal(LocalIdx),
-    /// An expression uses a loop variable outside its loop.
     LocalOutOfScope(ExprIdx),
-    /// `x-model` on something that is not a text input.
     NotAnInput(NodeIdx),
-    /// `x-model` with an expression that does not name a place to write.
     NotAssignable(ExprIdx),
 }
 

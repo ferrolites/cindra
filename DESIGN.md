@@ -20,6 +20,8 @@ Summarised from [ferrolite.org/principles](https://ferrolite.org/principles).
 1. Every module starts with a `//!` comment saying what it's for.
 2. Every public item has a doc comment. Say why or what it guarantees, not what
    the name already says.
+   Enums are documented as a whole: a variant or its field gets a comment only
+   for what its name and type cannot say, such as a unit or a sign.
 
 ### Boundaries
 

@@ -43,7 +43,6 @@ pub struct IrNode {
 pub enum Content {
     Element {
         kind: NodeKind,
-        /// Static text; bound text comes from a binding.
         text: Option<StrIdx>,
     },
     If {

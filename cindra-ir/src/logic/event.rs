@@ -19,14 +19,11 @@ pub struct EventBinding {
 /// Something the user does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
-    /// Pressed and released on the same node.
     Click,
 }
 
 /// What an event runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
-    /// A method of the app. The arguments are evaluated when the event happens,
-    /// not when the node is created.
     Call(ActionIdx, Vec<ExprIdx>),
 }

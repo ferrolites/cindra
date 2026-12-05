@@ -45,11 +45,8 @@ impl Default for WindowConfig {
 /// The operating system refused something. The text comes from the system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlatformError {
-    /// The event loop could not start or stopped with an error.
     EventLoop(String),
-    /// The window could not be created.
     Window(String),
-    /// The window's drawing surface could not be set up.
     Surface(String),
 }
 

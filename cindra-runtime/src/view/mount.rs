@@ -17,25 +17,17 @@ use crate::ui::{NodeId, NodeSpec, UiTree};
 
 /// What an occurrence is, beyond the module node it came from.
 pub(super) enum Kind {
-    /// An element: it owns a tree node.
     Element,
-    /// An `x-if`: whether its contents are mounted now.
-    If { on: bool },
-    /// An `x-for`: where its list lives in the app's data, once known.
+    If {
+        on: bool,
+    },
     For {
         list: Option<(FieldIdx, Vec<StateStep>)>,
-        /// Set when the `x-for` sits directly in a scroll container, so that only
-        /// the rows near the viewport exist.
         virt: Option<Virt>,
     },
-    /// An empty box that stands in for the rows of a virtual `x-for` that are not
-    /// mounted, so the container's contents stay as long as the whole list.
     Spacer,
-    /// One row of an `x-for`. Its parent is that `x-for`.
     Row {
-        /// Position in the list.
         index: usize,
-        /// What tells this row from the others.
         key: super::eval::Key,
     },
 }

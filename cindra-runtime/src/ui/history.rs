@@ -19,7 +19,6 @@ pub(crate) enum Run {
     Typing,
     Backspace,
     Delete,
-    /// Always an entry of its own: a paste, a cut, replacing a selection.
     Single,
 }
 

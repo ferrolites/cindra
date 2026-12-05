@@ -19,12 +19,8 @@ pub struct Binding {
 /// The part of a node a binding controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
-    /// `x-text`: the node shows the value as its text.
     Text,
-    /// `x-show`: the node is visible while the value is true.
     Show,
-    /// `:class`: this style applies on top of the node's own while the value is
-    /// true.
     Class(StyleIdx),
     /// `x-model`: a text input shows the value, and what is typed is written
     /// back. The expression must be a path, since it names the place to write.

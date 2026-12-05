@@ -26,49 +26,24 @@ const CARET_WIDTH: f32 = 1.5;
 /// A change a key press makes to the focused input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
-    /// Types a character, replacing the selection.
     Insert(char),
-    /// Deletes the selection, or what is before the caret.
-    Backspace {
-        /// A whole word rather than one character.
-        word: bool,
-    },
-    /// Deletes the selection, or what is after the caret.
-    Delete {
-        /// A whole word rather than one character.
-        word: bool,
-    },
-    /// Moves the caret.
-    Move {
-        /// Where to.
-        to: Motion,
-        /// Extends the selection instead of dropping it.
-        select: bool,
-    },
-    /// Selects everything.
+    Backspace { word: bool },
+    Delete { word: bool },
+    Move { to: Motion, select: bool },
     SelectAll,
-    /// Deletes what is selected and nothing else, as a cut does.
     DeleteSelection,
-    /// Takes back the last change.
     Undo,
-    /// Brings back what was undone.
     Redo,
 }
 
 /// Where a caret can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
-    /// One character left.
     Left,
-    /// One character right.
     Right,
-    /// One word left.
     WordLeft,
-    /// One word right.
     WordRight,
-    /// The start of the text.
     Start,
-    /// The end of the text.
     End,
 }
 

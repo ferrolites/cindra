@@ -41,50 +41,31 @@ const DEFAULT_SIZE: (u32, u32) = (800, 600);
 /// Something that happened, in the runtime's own terms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
-    /// The pointer moved to this pixel.
     PointerMoved {
-        /// Pixels from the left edge.
         x: i32,
-        /// Pixels from the top edge.
         y: i32,
     },
-    /// The pointer left the window.
     PointerLeft,
-    /// The main button went down.
     PointerPressed,
-    /// The main button went down with Shift held: extend the selection.
     PointerShiftPressed,
-    /// The press just made was the second of a double click.
     DoubleClick,
-    /// The other button went down: offer a menu.
     ContextMenu,
-    /// Escape: put away whatever is open.
     Dismiss,
-    /// The main button came up.
     PointerReleased,
-    /// A character was typed.
     Char(char),
-    /// An editing key, for the focused input.
     Edit(Edit),
-    /// Tab: focus the next input.
     FocusNext,
-    /// An input method's unfinished text. Empty when it gives up.
     Compose {
-        /// What to show at the caret.
         text: String,
         /// The part of it the input method has selected, as byte positions.
         cursor: Option<(usize, usize)>,
     },
-    /// An input method's finished text.
     Commit(String),
-    /// Text from the clipboard, for the focused input.
     Paste(String),
     /// The wheel or touchpad moved. Positive shows what is further down.
     Wheel {
-        /// Pixels to scroll by.
         dy: i32,
     },
-    /// The window changed size.
     Resized {
         /// New width in pixels.
         width: u32,
@@ -121,22 +102,17 @@ pub struct Update {
 /// answers with the inputs a key press would have sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardRequest {
-    /// Put this text on the clipboard.
     Copy(String),
     /// The same, then delete the selection, but only if the copy worked.
     Cut(String),
-    /// Send what is on the clipboard as [`Input::Paste`].
     Paste,
 }
 
 /// Why a module could not be put on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MountError {
-    /// The module does not match the app, or is malformed.
     Invalid(ValidateError),
-    /// The module uses something that is not implemented yet.
     Unsupported(&'static str),
-    /// A binding failed the first time it ran.
     Eval(EvalError),
 }
 

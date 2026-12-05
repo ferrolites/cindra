@@ -9,15 +9,11 @@ use cindra_ir::{ActionIdx, FieldIdx, FieldTable};
 /// What an expression produces.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value<'a> {
-    /// An `Option` that holds nothing.
     None,
-    /// `bool`.
     Bool(bool),
     /// Any integer type, wide enough for `u64` and `i64`.
     Int(i128),
-    /// A floating-point number.
     Float(f64),
-    /// Text, borrowed from the app when it can be.
     Str(Cow<'a, str>),
 }
 
@@ -62,22 +58,16 @@ impl fmt::Display for Value<'_> {
 /// One move along a path through the app's data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateStep {
-    /// Into the field at this position of the struct reached so far.
     Field(FieldIdx),
-    /// Into the item at this position of the list reached so far.
     Index(usize),
 }
 
 /// Why the app could not answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateError {
-    /// The app has no such field, or the path leaves its data.
     NoSuchField,
-    /// A list position past the end.
     OutOfRange,
-    /// The app has no such action.
     NoSuchAction,
-    /// The action got the wrong number or kind of arguments.
     BadArguments,
 }
 

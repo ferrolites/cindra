@@ -9,26 +9,13 @@ use crate::index::{EnumIdx, StructIdx};
 /// work with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Type {
-    /// `bool`.
     Bool,
-    /// Any integer type.
-    Int {
-        /// True for `i32` and friends, false for `u32` and friends.
-        signed: bool,
-        /// Width of the type, such as 32.
-        bits: u8,
-    },
-    /// A floating-point number.
+    Int { signed: bool, bits: u8 },
     Float,
-    /// Text.
     Str,
-    /// A value that may be absent.
     Option(Box<Type>),
-    /// A list of one type.
     List(Box<Type>),
-    /// A struct, described in [`FieldTable::structs`].
     Struct(StructIdx),
-    /// An enum. Nothing describes enums yet.
     Enum(EnumIdx),
 }
 

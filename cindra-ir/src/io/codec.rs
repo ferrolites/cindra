@@ -20,11 +20,8 @@ const VERSION: u16 = 1;
 /// Why some bytes could not be decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecodeError {
-    /// The bytes do not start with the magic, or are too short to have a header.
     NotIr,
-    /// Written by a different format version; the value is the one found.
     Version(u16),
-    /// The header is fine but the module is cut short or damaged.
     Corrupt,
 }
 
