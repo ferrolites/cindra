@@ -26,4 +26,7 @@ pub enum Target {
     /// `:class`: this style applies on top of the node's own while the value is
     /// true.
     Class(StyleIdx),
+    /// `x-model`: a text input shows the value, and what is typed is written
+    /// back. The expression must be a path, since it names the place to write.
+    Model,
 }

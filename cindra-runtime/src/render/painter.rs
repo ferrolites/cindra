@@ -176,10 +176,26 @@ fn draw_text(
     text: &TextPaint<'_>,
     rect: &IRect,
 ) {
-    let [r, g, b] = text.color;
-    ctx.set_paint(Color::from_rgb8(r, g, b));
     let dx = rect.x0 as f32 + text.origin.0;
     let dy = rect.y0 as f32 + text.origin.1;
+    let area = |[x0, y0, x1, y1]: [f32; 4]| {
+        Rect::new(
+            f64::from(dx + x0),
+            f64::from(dy + y0),
+            f64::from(dx + x1),
+            f64::from(dy + y1),
+        )
+    };
+
+    ctx.set_paint(Color::from_rgb8(0x1d, 0x4e, 0x89));
+    for &selected in &text.selection {
+        ctx.fill_rect(&area(selected));
+    }
+    let [r, g, b] = text.color;
+    ctx.set_paint(Color::from_rgb8(r, g, b));
+    if let Some(caret) = text.caret {
+        ctx.fill_rect(&area(caret));
+    }
 
     for line in text.layout.lines() {
         for item in line.items() {

@@ -11,8 +11,9 @@ use std::sync::Arc;
 use softbuffer::{Context, Surface as SbSurface};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use super::frame::Frame;
@@ -22,6 +23,7 @@ const LINE_PIXELS: f32 = 40.0;
 use super::window::{PlatformError, WindowConfig};
 use crate::state::UiState;
 use crate::ui::IRect;
+use crate::ui::{Edit, Motion};
 use crate::view::{Input, View};
 
 /// Opens a window and drives the view until it closes.
@@ -36,6 +38,7 @@ pub fn run<S: UiState>(view: View<S>, config: WindowConfig) -> Result<(), Platfo
         surface: None,
         pending: None,
         failure: None,
+        modifiers: ModifiersState::empty(),
     };
     event_loop
         .run_app(&mut host)
@@ -52,6 +55,8 @@ struct Host<S: UiState> {
     pending: Option<IRect>,
     /// Set when something failed badly enough to close the window.
     failure: Option<PlatformError>,
+    /// Which of Shift, Control and the rest are held.
+    modifiers: ModifiersState,
 }
 
 impl<S: UiState> Host<S> {
@@ -190,8 +195,55 @@ impl<S: UiState> ApplicationHandler for Host<S> {
                 });
             }
 
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                for input in key_inputs(&event, self.modifiers) {
+                    self.dispatch(input);
+                }
+            }
+
             WindowEvent::RedrawRequested => self.paint(),
             _ => {}
         }
     }
+}
+
+/// What a key press means to the runtime.
+fn key_inputs(event: &KeyEvent, modifiers: ModifiersState) -> Vec<Input> {
+    if event.state != ElementState::Pressed {
+        return Vec::new();
+    }
+    // Command on a Mac, Control elsewhere.
+    let shortcut = modifiers.control_key() || modifiers.super_key();
+    let word = modifiers.control_key() || modifiers.alt_key();
+    let select = modifiers.shift_key();
+    let go = |to| Input::Edit(Edit::Move { to, select });
+
+    let input = match &event.logical_key {
+        Key::Named(NamedKey::Tab) => Input::FocusNext,
+        Key::Named(NamedKey::Backspace) => Input::Edit(Edit::Backspace { word }),
+        Key::Named(NamedKey::Delete) => Input::Edit(Edit::Delete { word }),
+        Key::Named(NamedKey::ArrowLeft) => go(if word { Motion::WordLeft } else { Motion::Left }),
+        Key::Named(NamedKey::ArrowRight) => go(if word {
+            Motion::WordRight
+        } else {
+            Motion::Right
+        }),
+        Key::Named(NamedKey::Home) => go(Motion::Start),
+        Key::Named(NamedKey::End) => go(Motion::End),
+        Key::Character(c) if shortcut && c.eq_ignore_ascii_case("a") => {
+            Input::Edit(Edit::SelectAll)
+        }
+        // AltGr arrives as Control and Alt together, and does type characters.
+        _ if shortcut && !modifiers.alt_key() => return Vec::new(),
+        _ => {
+            let text = event.text.as_deref().unwrap_or_default();
+            return text
+                .chars()
+                .filter(|c| !c.is_control())
+                .map(Input::Char)
+                .collect();
+        }
+    };
+    vec![input]
 }

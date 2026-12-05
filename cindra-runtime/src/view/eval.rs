@@ -46,6 +46,8 @@ pub enum EvalError {
     DuplicateKey,
     /// A row key was not an integer or text.
     BadKey,
+    /// An `x-model` expression does not name a place in the app's data.
+    NotAssignable,
 }
 
 /// Where a loop variable points.
@@ -122,6 +124,7 @@ impl fmt::Display for EvalError {
             Self::NotAList => write!(f, "x-for needs a list from the app"),
             Self::DuplicateKey => write!(f, "two rows have the same key"),
             Self::BadKey => write!(f, "a row key must be an integer or text"),
+            Self::NotAssignable => write!(f, "x-model needs a field of the app"),
         }
     }
 }
@@ -183,6 +186,23 @@ fn resolve<S: UiState>(
         });
     }
     Ok(Local::Item { field, steps: path })
+}
+
+/// The place in the app's data that the path expression `at` names, for writing
+/// to it.
+pub fn place_of<S: UiState>(
+    exprs: &[Expr],
+    state: &S,
+    scope: &dyn Scope,
+    at: ExprIdx,
+) -> Result<(FieldIdx, Vec<StateStep>), EvalError> {
+    let Some(Expr::Path { root, steps }) = exprs.get(at.0 as usize) else {
+        return Err(EvalError::NotAssignable);
+    };
+    match resolve(exprs, state, scope, *root, steps)? {
+        Local::Item { field, steps } => Ok((field, steps)),
+        Local::Index(_) => Err(EvalError::NotAssignable),
+    }
 }
 
 /// Where the list that expression `at` names lives in the app's data, and how

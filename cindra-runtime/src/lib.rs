@@ -60,7 +60,8 @@
 //! # Not built yet
 //!
 //! an `x-if` or `x-for` on the root, moving a row instead of making it again, rows of
-//! different heights in a scroll container, horizontal scrolling, scrollbars, text editing, choosing a
+//! different heights in a scroll container, horizontal scrolling, scrollbars, IME composition, clipboard, mouse selection, a blinking caret,
+//! multi-line inputs, choosing a
 //! font family, scrolling, `Tracked`, `Ctx`, and a
 //! field-to-bindings index in place of the scan in `view::bindings`.
 

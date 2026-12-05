@@ -34,11 +34,15 @@ released yet; until 1.0, any release may break the API.
   only keeps the rows near the viewport, with spacers for the rest, so a list of
   a million costs the same as a list of a hundred. Rows must all be one height.
 - `examples/ir_roster.rs`, a scrolling list in a window.
+- Text inputs: `x-model` (`Target::Model`) writes what is typed back through
+  `UiState::set`. Click or Tab to focus; typing, deleting, moving and selecting
+  with the keyboard work, on one line. `examples/ir_form.rs` shows it.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 
 ### Changed
 
+- IR version 1: `Target::Model` was added.
 - Text is clipped to its node's box.
 - `NodeId` is generational, so IDs of removed nodes are rejected.
 - `UiCore` is now `UiTree`, and the painter moved to `cindra_runtime::render`.

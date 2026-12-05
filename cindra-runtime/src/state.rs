@@ -105,6 +105,20 @@ pub trait UiState {
         Err(StateError::NoSuchField)
     }
 
+    /// Writes the value at `field`, then along `steps`, as `x-model` does when
+    /// the user types. Report the field from [`take_changed`](Self::take_changed)
+    /// as for any other change.
+    ///
+    /// Apps with no inputs need not write this.
+    fn set(
+        &mut self,
+        _field: FieldIdx,
+        _steps: &[StateStep],
+        _value: Value<'static>,
+    ) -> Result<(), StateError> {
+        Err(StateError::NoSuchField)
+    }
+
     /// Runs an action with its arguments.
     fn call(&mut self, action: ActionIdx, args: &[Value<'static>]) -> Result<(), StateError>;
 

@@ -429,7 +429,11 @@ impl Live {
 
         match (bound.target, value) {
             (_, Err(error)) => update.errors.push(error),
-            (Target::Text, Ok(value)) => self.tree.set_text(node, &value.to_string()),
+            // For an input this does nothing when it already shows the value, as
+            // it does after the user typed it, so the caret stays put.
+            (Target::Text | Target::Model, Ok(value)) => {
+                self.tree.set_text(node, &value.to_string());
+            }
             (Target::Show, Ok(value)) => match as_bool(&value) {
                 Ok(visible) => self.tree.set_visible(node, visible),
                 Err(error) => update.errors.push(error),

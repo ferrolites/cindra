@@ -23,7 +23,7 @@ pub(crate) mod style;
 
 use std::fmt;
 
-use cindra_ir::{Action, ActionIdx, Event, IrModule, NodeKey, ValidateError};
+use cindra_ir::{Action, ActionIdx, Event, IrModule, NodeKey, Target, ValidateError};
 use vello_cpu::Resources;
 
 pub use eval::EvalError;
@@ -31,7 +31,7 @@ use mount::Live;
 
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
-use crate::ui::{IRect, Node, NodeId};
+use crate::ui::{Edit, IRect, Node, NodeId};
 
 /// How many times a frame may lay out again because the rows in view changed.
 /// It settles after two or three; this only stops a layout that never does.
@@ -56,6 +56,12 @@ pub enum Input {
     PointerPressed,
     /// The main button came up.
     PointerReleased,
+    /// A character was typed.
+    Char(char),
+    /// An editing key, for the focused input.
+    Edit(Edit),
+    /// Tab: focus the next input.
+    FocusNext,
     /// The wheel or touchpad moved. Positive shows what is further down.
     Wheel {
         /// Pixels to scroll by.
@@ -152,7 +158,13 @@ impl<S: UiState> View<S> {
         match input {
             Input::PointerMoved { x, y } => tree.cursor_moved(x, y),
             Input::PointerLeft => tree.cursor_left(),
-            Input::PointerPressed => tree.press(),
+            Input::PointerPressed => {
+                tree.focus_under_cursor();
+                tree.press();
+            }
+            Input::Char(c) => self.edit(Edit::Insert(c), &mut update),
+            Input::Edit(edit) => self.edit(edit, &mut update),
+            Input::FocusNext => tree.focus_next(),
             Input::PointerReleased => {
                 if let Some(clicked) = tree.release() {
                     self.click(clicked, &mut update);
@@ -306,6 +318,35 @@ impl<S: UiState> View<S> {
         self.live
             .tree
             .text(self.live.first_tree(position.0 as usize)?)
+    }
+
+    /// Edits the focused input and, if its string changed, writes it where the
+    /// input's `x-model` says.
+    fn edit(&mut self, edit: Edit, update: &mut Update) {
+        let Some((id, content)) = self.live.tree.edit(edit) else {
+            return;
+        };
+        let occ = self.live.tree.node(id).payload as usize;
+        let node = self.live.occ(occ).node;
+        let model = self.live.node_bindings[node]
+            .iter()
+            .map(|&binding| self.live.module.bindings[binding])
+            .find(|binding| binding.target == Target::Model);
+        let Some(model) = model else {
+            return;
+        };
+
+        let scope = self.live.scope(Some(occ));
+        let written = eval::place_of(&self.live.module.exprs, &self.state, &scope, model.expr)
+            .and_then(|(field, steps)| {
+                self.state
+                    .set(field, &steps, Value::Str(content.into()))
+                    .map_err(EvalError::State)
+            });
+        if let Err(error) = written {
+            update.errors.push(error);
+        }
+        self.react(update);
     }
 
     /// Runs what depends on the fields the app says have changed.

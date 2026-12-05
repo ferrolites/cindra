@@ -9,10 +9,16 @@
 //! Fonts come from the system, looked up by name only when text is first used.
 //! The default family list is `Arial, Helvetica, sans-serif`.
 //!
-//! Limits for now: a node with text must be a leaf, text is not clipped to its
-//! box, and there is no alignment, wrapping control or font family choice.
+//! A text input's block also holds a Parley [`PlainEditor`], which owns the
+//! string, the caret and the selection, and shapes the paragraph itself. An input
+//! is one line, and its text slides sideways to keep the caret in the box.
+//!
+//! Limits for now: a node with text must be a leaf, there is no alignment,
+//! wrapping control or font family choice, and an input's caret does not blink.
 
-use parley::{FontContext, FontFamily, Layout, LayoutContext, StyleProperty};
+use parley::{
+    FontContext, FontFamily, Layout, LayoutContext, PlainEditor, PlainEditorDriver, StyleProperty,
+};
 use taffy::{AvailableSpace, Size};
 
 use super::Rgb;
@@ -23,6 +29,54 @@ pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 pub const DEFAULT_FAMILIES: &str = "Arial, Helvetica, sans-serif";
 /// White, since boxes with no background paint black.
 pub const DEFAULT_TEXT_COLOR: Rgb = [255, 255, 255];
+
+/// Height of an input's line, in multiples of the font size.
+const LINE_HEIGHT: f32 = 1.25;
+/// Width of an input's caret, in pixels.
+const CARET_WIDTH: f32 = 1.5;
+
+/// A change a key press makes to the focused input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// Types a character, replacing the selection.
+    Insert(char),
+    /// Deletes the selection, or what is before the caret.
+    Backspace {
+        /// A whole word rather than one character.
+        word: bool,
+    },
+    /// Deletes the selection, or what is after the caret.
+    Delete {
+        /// A whole word rather than one character.
+        word: bool,
+    },
+    /// Moves the caret.
+    Move {
+        /// Where to.
+        to: Motion,
+        /// Extends the selection instead of dropping it.
+        select: bool,
+    },
+    /// Selects everything.
+    SelectAll,
+}
+
+/// Where a caret can move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motion {
+    /// One character left.
+    Left,
+    /// One character right.
+    Right,
+    /// One word left.
+    WordLeft,
+    /// One word right.
+    WordRight,
+    /// The start of the text.
+    Start,
+    /// The end of the text.
+    End,
+}
 
 /// How a node's text looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +120,11 @@ pub(crate) struct TextBlock {
     layout: Option<Layout<[u8; 4]>>,
     /// Where the text starts inside the node: its padding and border.
     origin: (f32, f32),
+    /// The room for text inside the node, as of the last layout.
+    width: f32,
+    /// Set for a text input. It then holds the string, and `content` and `layout`
+    /// above are kept as a copy of the string and unused.
+    editor: Option<Box<PlainEditor<[u8; 4]>>>,
 }
 
 impl TextBlock {
@@ -75,11 +134,76 @@ impl TextBlock {
             style,
             layout: None,
             origin: (0.0, 0.0),
+            width: 0.0,
+            editor: None,
         }
+    }
+
+    /// The text of an input.
+    pub(crate) fn input(content: &str, style: TextStyle, system: &mut TextSystem) -> Self {
+        let mut editor = PlainEditor::new(style.size);
+        editor
+            .edit_styles()
+            .insert(StyleProperty::FontFamily(FontFamily::from(
+                DEFAULT_FAMILIES,
+            )));
+        editor.set_text(content);
+        editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        let mut block = Self::new(content, style);
+        block.editor = Some(Box::new(editor));
+        block
+    }
+
+    /// Applies a key's change to an input. Returns whether the string changed.
+    pub(crate) fn edit(&mut self, system: &mut TextSystem, edit: Edit) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        let mut driver = editor.driver(&mut system.fonts, &mut system.layouts);
+        apply(&mut driver, edit);
+        editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        let changed = editor.raw_text() != self.content;
+        if changed {
+            self.content = editor.raw_text().to_owned();
+        }
+        changed
+    }
+
+    /// Puts an input's caret where the pointer is, `x` pixels into the node.
+    pub(crate) fn caret_to(&mut self, system: &mut TextSystem, x: f32) {
+        let slide = self.slide();
+        let origin = self.origin.0;
+        if let Some(editor) = self.editor.as_mut() {
+            let y = editor.get_font_size() / 2.0;
+            editor
+                .driver(&mut system.fonts, &mut system.layouts)
+                .move_to_point(x - origin + slide, y);
+            editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        }
+    }
+
+    /// Reshapes an input after its string or style was set from outside.
+    pub(crate) fn refresh(&mut self, system: &mut TextSystem) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.refresh_layout(&mut system.fonts, &mut system.layouts);
+        }
+    }
+
+    /// How far an input's text has slid left to keep the caret in view.
+    fn slide(&self) -> f32 {
+        let caret = self
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.cursor_geometry(CARET_WIDTH));
+        caret.map_or(0.0, |caret| (caret.x1 as f32 - self.width).max(0.0))
     }
 
     pub(crate) fn content(&self) -> &str {
         &self.content
+    }
+
+    pub(crate) fn style(&self) -> TextStyle {
+        self.style
     }
 
     /// Returns whether anything changed.
@@ -89,6 +213,9 @@ impl TextBlock {
         }
         self.content = content.to_owned();
         self.layout = None;
+        if let Some(editor) = self.editor.as_mut() {
+            editor.set_text(content);
+        }
         true
     }
 
@@ -99,6 +226,11 @@ impl TextBlock {
         }
         self.style = style;
         self.layout = None;
+        if let Some(editor) = self.editor.as_mut() {
+            editor
+                .edit_styles()
+                .insert(StyleProperty::FontSize(style.size));
+        }
         true
     }
 
@@ -109,6 +241,15 @@ impl TextBlock {
         known: Size<Option<f32>>,
         available: Size<AvailableSpace>,
     ) -> Size<f32> {
+        // An input is one line tall whatever it holds, and as wide as it is told.
+        if self.editor.is_some() {
+            return Size {
+                width: known.width.unwrap_or(0.0),
+                height: known
+                    .height
+                    .unwrap_or_else(|| (self.style.size * LINE_HEIGHT).ceil()),
+            };
+        }
         if self.content.is_empty() {
             return Size::ZERO;
         }
@@ -132,17 +273,43 @@ impl TextBlock {
     /// inside the node the text starts.
     pub(crate) fn fit(&mut self, width: f32, origin: (f32, f32)) {
         self.origin = origin;
+        self.width = width;
         if let Some(layout) = self.layout.as_mut() {
             layout.break_all_lines(Some(width));
         }
     }
 
     /// What the painter needs, once the text has been shaped and fitted.
-    pub(crate) fn paint(&self) -> Option<TextPaint<'_>> {
+    pub(crate) fn paint(&self, focused: bool) -> Option<TextPaint<'_>> {
+        let Some(editor) = self.editor.as_ref() else {
+            return Some(TextPaint {
+                layout: self.layout.as_ref()?,
+                color: self.style.color,
+                origin: self.origin,
+                selection: Vec::new(),
+                caret: None,
+            });
+        };
+        let origin = (self.origin.0 - self.slide(), self.origin.1);
+        let area = |b: parley::BoundingBox| [b.x0 as f32, b.y0 as f32, b.x1 as f32, b.y1 as f32];
+        let (selection, caret) = if focused {
+            (
+                editor
+                    .selection_geometry()
+                    .into_iter()
+                    .map(|(bounds, _)| area(bounds))
+                    .collect(),
+                editor.cursor_geometry(CARET_WIDTH).map(area),
+            )
+        } else {
+            (Vec::new(), None)
+        };
         Some(TextPaint {
-            layout: self.layout.as_ref()?,
+            layout: editor.try_layout()?,
             color: self.style.color,
-            origin: self.origin,
+            origin,
+            selection,
+            caret,
         })
     }
 
@@ -150,6 +317,7 @@ impl TextBlock {
         if self.layout.is_some() {
             return;
         }
+        debug_assert!(self.editor.is_none(), "an input shapes its own text");
         let mut builder =
             system
                 .layouts
@@ -170,4 +338,37 @@ pub struct TextPaint<'a> {
     pub color: Rgb,
     /// Where the text starts, relative to the node's top-left corner.
     pub origin: (f32, f32),
+    /// Boxes behind selected text, as `[x0, y0, x1, y1]` from `origin`.
+    pub selection: Vec<[f32; 4]>,
+    /// The caret of the focused input, likewise.
+    pub caret: Option<[f32; 4]>,
+}
+
+fn apply(driver: &mut PlainEditorDriver<'_, [u8; 4]>, edit: Edit) {
+    match edit {
+        // Inputs are one line, and control characters are not text.
+        Edit::Insert(c) if c.is_control() => {}
+        Edit::Insert(c) => driver.insert_or_replace_selection(c.encode_utf8(&mut [0; 4])),
+        Edit::Backspace { word: false } => driver.backdelete(),
+        Edit::Backspace { word: true } => driver.backdelete_word(),
+        Edit::Delete { word: false } => driver.delete(),
+        Edit::Delete { word: true } => driver.delete_word(),
+        Edit::SelectAll => driver.select_all(),
+        Edit::Move { to, select: false } => match to {
+            Motion::Left => driver.move_left(),
+            Motion::Right => driver.move_right(),
+            Motion::WordLeft => driver.move_word_left(),
+            Motion::WordRight => driver.move_word_right(),
+            Motion::Start => driver.move_to_text_start(),
+            Motion::End => driver.move_to_text_end(),
+        },
+        Edit::Move { to, select: true } => match to {
+            Motion::Left => driver.select_left(),
+            Motion::Right => driver.select_right(),
+            Motion::WordLeft => driver.select_word_left(),
+            Motion::WordRight => driver.select_word_right(),
+            Motion::Start => driver.select_to_text_start(),
+            Motion::End => driver.select_to_text_end(),
+        },
+    }
 }

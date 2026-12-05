@@ -19,7 +19,9 @@ pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
 use taffy::{Dimension, Size, style_helpers::length};
 use text::TextSystem;
-pub use text::{DEFAULT_FAMILIES, DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, TextPaint, TextStyle};
+pub use text::{
+    DEFAULT_FAMILIES, DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, Edit, Motion, TextPaint, TextStyle,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
@@ -49,6 +51,7 @@ pub struct UiTree {
     hover: Option<NodeId>,
     active: Option<NodeId>,
     cursor: Option<(i32, i32)>,
+    focus: Option<NodeId>,
     pub stats: Stats,
     /// Made when text is first used, since fonts are not free.
     text_system: Option<TextSystem>,
@@ -70,6 +73,7 @@ impl UiTree {
             hover: None,
             active: None,
             cursor: None,
+            focus: None,
             stats: Stats::default(),
             text_system: has_text.then(TextSystem::new),
         }
@@ -145,6 +149,71 @@ impl UiTree {
         false
     }
 
+    /// The input that keys go to.
+    pub fn focus(&self) -> Option<NodeId> {
+        self.focus
+    }
+
+    /// Gives an input the keys, or takes them from every input with `None`. A node
+    /// that is not an input cannot be focused.
+    pub fn set_focus(&mut self, id: Option<NodeId>) {
+        let id = id.filter(|&id| self.arena.node(id).kind == NodeKind::TextInput);
+        if self.focus == id {
+            return;
+        }
+        for changed in [self.focus, id].into_iter().flatten() {
+            let rect = self.arena.node(changed).abs_rect;
+            self.damage.add(rect);
+        }
+        self.focus = id;
+    }
+
+    /// Moves the focus to the next input on screen, in paint order, going round.
+    pub fn focus_next(&mut self) {
+        let mut order = Vec::new();
+        self.paint_order(&mut order);
+        order.retain(|&id| self.arena.node(id).kind == NodeKind::TextInput);
+        let after = self
+            .focus
+            .and_then(|now| order.iter().position(|&id| id == now))
+            .map_or(0, |at| at + 1);
+        let next = order.get(after).or(order.first()).copied();
+        self.set_focus(next);
+    }
+
+    /// Applies a key's change to the focused input. Returns the input and its new
+    /// string if the string changed.
+    pub fn edit(&mut self, edit: Edit) -> Option<(NodeId, String)> {
+        let id = self.focus?;
+        let system = self.text_system.get_or_insert_with(TextSystem::new);
+        let block = self.arena.node_mut(id).text.as_mut()?;
+        let changed = block.edit(system, edit);
+        let content = changed.then(|| block.content().to_owned());
+        let rect = self.arena.node(id).abs_rect;
+        self.damage.add(rect);
+        content.map(|content| (id, content))
+    }
+
+    /// Focuses the input under the pointer and puts its caret there, or drops the
+    /// focus if the pointer is not on an input.
+    pub fn focus_under_cursor(&mut self) {
+        let under = self
+            .cursor
+            .and_then(|(x, y)| Some((self.hit_test(x, y)?, x)));
+        self.set_focus(under.map(|(id, _)| id));
+        if let (Some(id), Some((_, x)), Some(system)) =
+            (self.focus, under, self.text_system.as_mut())
+        {
+            let node = self.arena.node_mut(id);
+            let inside = (x - node.abs_rect.x0) as f32;
+            if let Some(block) = node.text.as_mut() {
+                block.caret_to(system, inside);
+            }
+            let rect = node.abs_rect;
+            self.damage.add(rect);
+        }
+    }
+
     /// Anything that needs a redraw?
     pub fn is_dirty(&self) -> bool {
         self.layout_dirty || !self.damage.is_empty()
@@ -156,7 +225,9 @@ impl UiTree {
         if spec.text.is_some() {
             self.text_system.get_or_insert_with(TextSystem::new);
         }
-        self.arena.add(Some(parent), spec)
+        let id = self.arena.add(Some(parent), spec);
+        self.make_input(id);
+        id
     }
 
     /// Insert a new node as child number `index` of `parent` (last if there are
@@ -166,7 +237,9 @@ impl UiTree {
         if spec.text.is_some() {
             self.text_system.get_or_insert_with(TextSystem::new);
         }
-        self.arena.add_at(Some(parent), index, spec)
+        let id = self.arena.add_at(Some(parent), index, spec);
+        self.make_input(id);
+        id
     }
 
     /// Sets a node's text, making it a text node if it was not one. A node with
@@ -182,7 +255,18 @@ impl UiTree {
             }
         };
         if changed {
+            self.reshape_input(id);
             self.text_changed(id);
+        }
+    }
+
+    /// An input shapes its own text, and has to before it is next painted.
+    fn reshape_input(&mut self, id: NodeId) {
+        if let (Some(system), Some(block)) = (
+            self.text_system.as_mut(),
+            self.arena.node_mut(id).text.as_mut(),
+        ) {
+            block.refresh(system);
         }
     }
 
@@ -190,6 +274,7 @@ impl UiTree {
     pub fn set_text_style(&mut self, id: NodeId, style: TextStyle) {
         let node = self.arena.node_mut(id);
         if node.text.as_mut().is_some_and(|b| b.set_style(style)) {
+            self.reshape_input(id);
             self.text_changed(id);
         }
     }
@@ -202,7 +287,21 @@ impl UiTree {
     /// A node's shaped text, ready to draw. `None` for a node with no text, or
     /// before the first layout.
     pub fn text_paint(&self, id: NodeId) -> Option<TextPaint<'_>> {
-        self.arena.node(id).text.as_ref()?.paint()
+        let focused = self.focus == Some(id);
+        self.arena.node(id).text.as_ref()?.paint(focused)
+    }
+
+    /// Gives a new text input its editor. Does nothing for other nodes.
+    fn make_input(&mut self, id: NodeId) {
+        let node = self.arena.node_mut(id);
+        if node.kind != NodeKind::TextInput {
+            return;
+        }
+        let system = self.text_system.get_or_insert_with(TextSystem::new);
+        let (content, style) = node.text.as_ref().map_or_else(Default::default, |block| {
+            (block.content().to_owned(), block.style())
+        });
+        node.text = Some(text::TextBlock::input(&content, style, system));
     }
 
     /// New text means a new size and new pixels.

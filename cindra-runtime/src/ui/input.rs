@@ -105,6 +105,9 @@ impl UiTree {
 
     /// Forget hover/active state pointing at a node about to disappear.
     pub(super) fn forget(&mut self, id: NodeId) {
+        if self.focus == Some(id) {
+            self.focus = None;
+        }
         if self.hover == Some(id) {
             self.hover = None;
         }

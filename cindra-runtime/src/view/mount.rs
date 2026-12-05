@@ -174,7 +174,7 @@ impl Live {
         }
         let mut text_bound = vec![false; count];
         for binding in &module.bindings {
-            if let Target::Text = binding.target {
+            if let Target::Text | Target::Model = binding.target {
                 text_bound[binding.node.0 as usize] = true;
             }
         }
@@ -597,13 +597,14 @@ fn spec(
         kind,
         style: resolved.layout,
         paint: resolved.paint,
-        interactive: interactive[position],
+        // An input takes the pointer even with nothing bound to a click.
+        interactive: interactive[position] || kind == NodeKind::TextInput,
         payload: 0,
         // A node whose text comes from a binding starts with empty text, so it
         // already has its style when the binding gives it something to show.
         text: text
             .map(|string| module.strings[string.0 as usize].clone())
-            .or_else(|| text_bound[position].then(String::new)),
+            .or_else(|| (text_bound[position] || kind == NodeKind::TextInput).then(String::new)),
         text_style: resolved.text,
     }
 }

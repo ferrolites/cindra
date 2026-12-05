@@ -59,6 +59,10 @@ pub enum ValidateError {
     BadLocal(LocalIdx),
     /// An expression uses a loop variable outside its loop.
     LocalOutOfScope(ExprIdx),
+    /// `x-model` on something that is not a text input.
+    NotAnInput(NodeIdx),
+    /// `x-model` with an expression that does not name a place to write.
+    NotAssignable(ExprIdx),
 }
 
 impl fmt::Display for ValidateError {
@@ -225,6 +229,26 @@ impl IrModule {
                 self.check_style(style)?;
             }
             check_use(needs, binding.expr, scope)?;
+            if let Target::Model = binding.target {
+                self.check_model(binding.node, binding.expr)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs after the node and expression are known to exist.
+    fn check_model(&self, node: NodeIdx, expr: ExprIdx) -> Result<(), ValidateError> {
+        if !matches!(
+            self.nodes[node.0 as usize].content,
+            Content::Element {
+                kind: NodeKind::TextInput,
+                ..
+            }
+        ) {
+            return Err(ValidateError::NotAnInput(node));
+        }
+        if !matches!(self.exprs[expr.0 as usize], Expr::Path { .. }) {
+            return Err(ValidateError::NotAssignable(expr));
         }
         Ok(())
     }

@@ -9,6 +9,7 @@
 //! examples until the derive and the compiler exist.
 
 pub mod counter;
+pub mod form;
 pub mod roster;
 
 use cindra_ir::{IrModule, NodeKey};
@@ -824,6 +825,177 @@ mod tests {
                 ["Person 1", "Person 2", "Person 4", "Person 5"]
             );
             assert_eq!(ui.node(LIST).unwrap().scroll_max, 999 * 28 + 998 * 4 - 160);
+        }
+    }
+
+    mod inputs {
+        use cindra_ir::{ExprIdx, NodeIdx, ValidateError};
+
+        use super::super::form::*;
+        use super::*;
+        use crate::ui::{Edit, Motion};
+
+        fn app(tags: &[&str]) -> Headless<Form> {
+            Headless::new(super::super::form::module(), Form::with_tags(tags))
+                .expect("the form mounts")
+        }
+
+        fn type_in(ui: &mut Headless<Form>, text: &str) {
+            for c in text.chars() {
+                ui.handle(Input::Char(c));
+            }
+        }
+
+        fn key(ui: &mut Headless<Form>, edit: Edit) {
+            ui.handle(Input::Edit(edit));
+        }
+
+        #[test]
+        fn typing_writes_to_the_app_and_what_reads_it_follows() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "Ada");
+
+            assert_eq!(ui.app().name, "Ada");
+            assert_eq!(ui.text(NAME), Some("Ada"));
+            assert_eq!(ui.text(ECHO), Some("Ada"));
+            assert!(ui.last_update().errors.is_empty());
+        }
+
+        #[test]
+        fn keys_do_nothing_until_an_input_is_clicked() {
+            let mut ui = app(&[]);
+            type_in(&mut ui, "lost");
+            assert_eq!(ui.app().name, "");
+
+            ui.click(NAME);
+            type_in(&mut ui, "a");
+            // Clicking elsewhere takes the focus away again.
+            ui.handle(Input::PointerMoved { x: 700, y: 500 });
+            ui.handle(Input::PointerPressed);
+            ui.handle(Input::PointerReleased);
+            type_in(&mut ui, "b");
+            assert_eq!(ui.app().name, "a");
+        }
+
+        #[test]
+        fn the_caret_moves_and_text_can_be_deleted_and_replaced() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "cat");
+            key(&mut ui, Edit::Backspace { word: false });
+            assert_eq!(ui.app().name, "ca");
+
+            key(
+                &mut ui,
+                Edit::Move {
+                    to: Motion::Start,
+                    select: false,
+                },
+            );
+            type_in(&mut ui, "o");
+            assert_eq!(ui.app().name, "oca", "typed where the caret is");
+
+            key(&mut ui, Edit::Delete { word: false });
+            assert_eq!(ui.app().name, "oa");
+
+            key(&mut ui, Edit::SelectAll);
+            type_in(&mut ui, "new");
+            assert_eq!(ui.app().name, "new");
+        }
+
+        #[test]
+        fn a_change_from_the_app_shows_in_the_input() {
+            let mut ui = app(&[]);
+            ui.change(|form| form.rename("Grace"));
+            assert_eq!(ui.text(NAME), Some("Grace"));
+
+            ui.click(NAME);
+            key(
+                &mut ui,
+                Edit::Move {
+                    to: Motion::End,
+                    select: false,
+                },
+            );
+            type_in(&mut ui, "!");
+            assert_eq!(ui.app().name, "Grace!");
+        }
+
+        #[test]
+        fn an_input_in_a_row_writes_its_own_item_and_tab_moves_on() {
+            let mut ui = app(&["one", "two"]);
+            ui.click_nth(TAG, 1);
+            key(
+                &mut ui,
+                Edit::Move {
+                    to: Motion::End,
+                    select: false,
+                },
+            );
+            type_in(&mut ui, "!");
+            assert_eq!(ui.app().tags, ["one", "two!"]);
+
+            // Round from the last input to the first, the name.
+            ui.handle(Input::FocusNext);
+            type_in(&mut ui, "n");
+            assert_eq!(ui.app().name, "n");
+
+            ui.handle(Input::FocusNext);
+            key(&mut ui, Edit::SelectAll);
+            type_in(&mut ui, "1");
+            assert_eq!(ui.app().tags, ["1", "two!"]);
+        }
+
+        #[test]
+        fn only_the_focused_input_shows_a_caret() {
+            let mut ui = app(&[]);
+            let area = ui.node(NAME).unwrap().abs_rect;
+            assert_eq!(light_in(&ui, area), 0);
+
+            ui.click(NAME);
+            assert!(light_in(&ui, area) > 5, "the caret of an empty input");
+
+            ui.handle(Input::PointerMoved { x: 700, y: 500 });
+            ui.handle(Input::PointerPressed);
+            assert_eq!(light_in(&ui, area), 0);
+        }
+
+        #[test]
+        fn long_text_stays_inside_the_input() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, &"wide ".repeat(30));
+            let area = ui.node(NAME).unwrap().abs_rect;
+            let beside = IRect::new(area.x1, area.y0, area.x1 + 60, area.y1);
+            assert_eq!(light_in(&ui, beside), 0);
+            assert!(light_in(&ui, area) > 20);
+        }
+
+        fn light_in(ui: &Headless<Form>, area: IRect) -> usize {
+            (area.y0..area.y1)
+                .flat_map(|y| (area.x0..area.x1).map(move |x| (x as u32, y as u32)))
+                .filter(|&(x, y)| ui.surface().rgb(x, y).iter().all(|c| *c > 160))
+                .count()
+        }
+
+        #[test]
+        fn x_model_needs_an_input_and_a_place_to_write() {
+            let table = <Form as crate::state::UiState>::table();
+
+            let mut on_a_label = super::super::form::module();
+            on_a_label.bindings[0].node = NodeIdx(2);
+            assert_eq!(
+                on_a_label.validate(&table),
+                Err(ValidateError::NotAnInput(NodeIdx(2)))
+            );
+
+            let mut literal = super::super::form::module();
+            literal.exprs[0] = cindra_ir::Expr::Literal(cindra_ir::Literal::Bool(true));
+            assert_eq!(
+                literal.validate(&table),
+                Err(ValidateError::NotAssignable(ExprIdx(0)))
+            );
         }
     }
 }
