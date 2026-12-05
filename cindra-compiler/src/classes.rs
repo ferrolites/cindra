@@ -1,10 +1,5 @@
-//! Utility classes, named and measured as in Tailwind.
-//!
-//! One class becomes a few style declarations. A unit of spacing is 4 pixels, so
-//! `p-4` is 16. Classes apply in the order written, so the rightmost wins.
-//!
-//! Text colour and size are inherited in CSS and not in the IR, so they are kept
-//! apart here and handed down by `emit`.
+//! Tailwind-style utility classes. One spacing unit is 4 pixels, and later classes
+//! win. Text colour and size are inherited, so `emit` handles them.
 
 use cindra_ir::{Align, Color, Decl, Display, Distribute, FlexDirection, Length, Side, State};
 
@@ -106,10 +101,12 @@ fn apply_valued(class: &str, out: &mut Classes) -> Result<(), String> {
             .push(Decl::Background(color(value).ok_or_else(unknown)?)),
         "text" => out.text_color = Some(color(value).ok_or_else(unknown)?),
         _ => {
+            // Digits and a point only: `parse` would also take `inf` and `1e30`.
             let units: f32 = value
-                .parse()
-                .ok()
-                .filter(|n| *n >= 0.0)
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b == b'.')
+                .then(|| value.parse().ok())
+                .flatten()
                 .ok_or_else(unknown)?;
             let px = units * SPACING;
             let sides: &[Side] = match name.get(1..).unwrap_or("") {

@@ -1,16 +1,8 @@
-//! Working out an expression's value.
+//! Evaluates expressions against the app's state. Errors are returned, never
+//! panicked.
 //!
-//! One recursive function from an expression and the app's current state to a
-//! [`Value`]. It doesn't decide when to run or what to do with the result.
-//!
-//! Anything that can go wrong at run time, such as adding text to a number, is
-//! an [`EvalError`]; nothing here panics. Depth is bounded because the module was
-//! validated.
-//!
-//! Inside an `x-for`, a path can start at a loop variable. The variable is not a
-//! copy of the item: it is a position in the app's data (the list, then the row).
-//! A [`Scope`] says where each variable points, so reading `user.name` is still a
-//! read of the app, and the app is the only place the value lives.
+//! A loop variable is a path into the app's data, not a copy. A [`Scope`] says
+//! where each one points.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;

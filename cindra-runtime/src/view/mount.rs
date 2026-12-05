@@ -1,25 +1,11 @@
-//! Creating and removing tree nodes for a module.
+//! Creates and removes tree nodes.
 //!
-//! The module is a template. A node in it can appear on screen no times (inside
-//! an `x-if` that is false), once, or many times (inside an `x-for`). Each
-//! appearance is an **occurrence**, [`Occ`], and the live structure is a tree of
-//! them that mirrors the module's nesting:
-//!
-//! | Module node | Occurrence | Has a tree node |
-//! | --- | --- | --- |
-//! | element | one per place it appears | yes |
-//! | `x-if` | one per place it appears | no, holds its contents while true |
-//! | `x-for` | one per place it appears | no, holds one row per list item |
-//! | (a row of an `x-for`) | one per item | no, holds the row's contents |
-//!
-//! Only elements become [`UiTree`] nodes; the rest are bookkeeping, so an `x-if`
-//! or `x-for` leaves no trace in the tree except the nodes it holds. Where a new
-//! element goes among its tree siblings comes from [`Occ::elems`], the number of
-//! tree nodes an occurrence contributes to the node above it.
-//!
-//! This file creates and removes occurrences. `bindings` decides when.
+//! A module node can be on screen zero, one or many times. Each time is an
+//! occurrence ([`Occ`]). `x-if`, `x-for` and rows are occurrences without a tree
+//! node. [`Occ::elems`] counts the tree nodes inside one, which gives the position
+//! of the next sibling.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cindra_ir::{Content, FieldIdx, IrModule, LocalIdx, NodeIdx, NodeKey, NodeKind, Target};
 use taffy::style_helpers::length;
@@ -322,6 +308,16 @@ impl Live {
     pub fn first_tree(&self, node: usize) -> Option<NodeId> {
         let id = *self.by_node.get(node)?.first()?;
         self.occ(id).tree
+    }
+
+    /// The tree nodes of the inputs bound with `x-model`.
+    pub fn model_inputs(&self) -> HashSet<NodeId> {
+        self.module
+            .bindings
+            .iter()
+            .filter(|binding| binding.target == Target::Model)
+            .flat_map(|binding| self.trees(binding.node.0 as usize))
+            .collect()
     }
 
     /// The tree nodes of every place a module node appears, in no set order.

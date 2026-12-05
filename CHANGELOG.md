@@ -44,8 +44,26 @@ released yet; until 1.0, any release may break the API.
 - `cindra-compiler` compiles static HTML with Tailwind-style utility classes into
   an `IrModule`, with `line:column` errors for anything outside the subset.
   `cargo run -p cindra-compiler --example show` opens a file in a window.
+- The compiler reads `x-text`, `x-show`, `:class`, `@click`, `x-model`, and
+  `<template>` with `x-if` or `x-for`. Expressions are checked for names and types
+  against the app's field table. `--example app` runs three apps from HTML.
+- `#[derive(UiState)]` and `#[ui_actions]`, `Tracked<T>`, and
+  `table_from_source` in the compiler, which reads an app's field table from its
+  Rust source. `cargo run -p cindra --example todo` is an app written this way.
+- `cindra::window(title).run(app, ui!("screen.html"))`. `ui!` compiles the screen
+  while the app is built and puts it in the binary. Debug builds are in dev mode:
+  each save of the file is swapped into the open window, keeping app data, focus,
+  carets, undo history and scroll positions. `.dev_mode(false)` turns that off,
+  and release builds do not contain it.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
+
+### Fixed
+
+- `Option` fields are refused where `None` would fail while running: `x-model`,
+  conditions, ordering and action arguments.
+- Classes such as `w-inf` are errors.
+- The compiler ignores `#[cfg(test)]` items when reading state.
 
 ### Changed
 

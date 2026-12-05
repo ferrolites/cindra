@@ -1,31 +1,28 @@
-//! Compiles Cindra's HTML subset into an [`IrModule`]. Used while developing and
-//! building an app, never inside the finished one.
-//!
-//! ```text
-//! .html --markup--> element tree --emit (+ classes)--> IrModule --validate-->
-//! ```
+//! Compiles Cindra's HTML subset into an [`IrModule`].
 //!
 //! | File | Job |
 //! | --- | --- |
-//! | `markup` | Reads HTML into a strict element tree |
-//! | `classes` | Turns utility classes into style declarations |
-//! | `emit` | Turns the element tree into IR |
-//! | `error` | Errors with a line and column |
+//! | `markup` | HTML into an element tree |
+//! | `classes` | Utility classes into styles |
+//! | `expr` | Parses and type-checks expressions |
+//! | `emit` | Element tree into IR |
+//! | `source` | Reads the field table from Rust source |
+//! | `error` | Errors with line and column |
 //!
-//! Anything outside the subset is an error that says so. Silently ignoring an
-//! element, attribute or class would teach authors the wrong subset.
-//!
-//! This is milestone 1 of `COMPILER_PLAN.md`: static markup and utility classes.
-//! Directives, components and CSS files are not read yet.
+//! Anything outside the subset is an error. Components, computed methods and CSS
+//! files are not supported yet.
 
 mod classes;
 mod emit;
 mod error;
+mod expr;
 mod markup;
+mod source;
 
 use cindra_ir::{FieldTable, IrModule};
 
 pub use error::CompileError;
+pub use source::table_from_source;
 
 /// Compiles one file of markup for an app described by `table`.
 pub fn compile(source: &str, table: &FieldTable) -> Result<IrModule, CompileError> {

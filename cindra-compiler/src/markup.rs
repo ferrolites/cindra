@@ -1,8 +1,4 @@
-//! Reading HTML into a tree.
-//!
-//! `html5gum` splits the file into tags and text the way a browser would. The tree
-//! is then built strictly: a browser guesses what a broken file meant, and here
-//! every guess is an error instead. Each element remembers where it starts.
+//! Reads HTML into a strict tree. Whatever a browser would guess at is an error.
 
 use html5gum::{DefaultEmitter, Token, Tokenizer};
 

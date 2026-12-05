@@ -1,11 +1,4 @@
-//! A list app and its compiled module, written by hand.
-//!
-//! The counter has no lists, so this is the fixture for `x-for`: a column with an
-//! "Add person" button and one row for each person. A row shows the person's
-//! number and name, a remove button, and a star while the person is selected.
-//! It stands in for what the derive and the HTML compiler will produce, and it is
-//! also what the stress test runs at large sizes.
-//! This will probably get removed in near future...
+//! A list app, used to test `x-for`, scrolling and the stress example.
 
 use cindra_ir::*;
 

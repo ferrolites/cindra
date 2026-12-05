@@ -1,12 +1,4 @@
-//! Undo and redo for one text input.
-//!
-//! Each entry is the whole string and selection from before a change. Inputs are
-//! single lines, so keeping copies is cheap and cannot get out of step the way
-//! replaying edits could.
-//!
-//! Typing is undone a word at a time, not a letter at a time: changes of the same
-//! kind in a row share one entry until a space, a caret move or another kind of
-//! change breaks the run.
+//! Undo and redo for a text input. Typing is undone a word at a time.
 
 /// How many steps back an input remembers.
 const LIMIT: usize = 100;

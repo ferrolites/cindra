@@ -1,12 +1,4 @@
-//! Running an app without a window, for tests.
-//!
-//! [`Headless`] is a [`View`] plus an in-memory [`Surface`]. A test clicks a
-//! node, resizes the window or hovers, then looks at the app's state, the tree's
-//! layout or the painted pixels: everything the window would do, minus the
-//! window.
-//!
-//! [`counter`] is a small app and module written by hand, for tests and
-//! examples until the derive and the compiler exist.
+//! Runs an app with no window. [`counter`], [`form`] and [`roster`] are sample apps.
 
 pub mod counter;
 pub mod form;
@@ -803,6 +795,22 @@ mod tests {
         }
 
         #[test]
+        fn a_new_module_keeps_the_scroll_position() {
+            let mut ui = app(1000);
+            point_in_list(&mut ui);
+            ui.handle(Input::Wheel { dy: 3200 });
+            let before = ui.texts(NAME);
+
+            let update = ui
+                .view
+                .replace_module(scrolling_module(VIEWPORT))
+                .expect("replace");
+            assert!(update.damage.is_some());
+            assert_eq!(ui.node(LIST).unwrap().scroll, 3200);
+            assert_eq!(ui.texts(NAME), before);
+        }
+
+        #[test]
         fn adding_while_scrolled_keeps_the_window() {
             let mut ui = app(1000);
             point_in_list(&mut ui);
@@ -1190,6 +1198,30 @@ mod tests {
 
             ui.handle(Input::ContextMenu);
             assert!(ui.view.menu_area().is_none(), "not on an input");
+        }
+
+        #[test]
+        fn a_new_module_keeps_focus_caret_and_undo() {
+            let mut ui = app(&[]);
+            ui.click(NAME);
+            type_in(&mut ui, "ab cd");
+            key(
+                &mut ui,
+                Edit::Move {
+                    to: Motion::Left,
+                    select: false,
+                },
+            );
+
+            ui.view
+                .replace_module(super::super::form::module())
+                .expect("replace");
+
+            type_in(&mut ui, "X");
+            assert_eq!(ui.app().name, "ab cXd", "still focused, caret where it was");
+            key(&mut ui, Edit::Undo);
+            key(&mut ui, Edit::Undo);
+            assert_eq!(ui.app().name, "ab ", "history survived too");
         }
 
         fn light_in(ui: &Headless<Form>, area: IRect) -> usize {

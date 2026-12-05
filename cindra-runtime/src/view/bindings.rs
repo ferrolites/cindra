@@ -1,17 +1,7 @@
-//! Keeping the tree in step with the state.
+//! Runs bindings, `x-if` and `x-for` when the fields they read change.
 //!
-//! A binding names one value on one node and the expression that gives it. When
-//! a field changes, only the bindings that read that field run again, on every
-//! place the node appears.
-//!
-//! An `x-if` condition and an `x-for` list work the same way, except that what
-//! they set is whether a subtree exists, and which rows it has. They run first,
-//! so a subtree about to disappear is not updated and one that appears starts out
-//! right.
-//!
-//! For now every binding is checked against the changed fields on each update.
-//! That is fine for a few hundred bindings; an index from field to bindings
-//! replaces the scan when it stops being.
+//! `x-if` and `x-for` run first. Each update checks every binding against the
+//! changed fields.
 
 use std::collections::{HashMap, HashSet};
 
@@ -126,17 +116,8 @@ impl Live {
         }
     }
 
-    /// Makes an `x-for` hold one row for each item the list has now.
-    ///
-    /// Rows are matched to items by key. A row whose key is still in the list is
-    /// kept, so its nodes live on, and only new keys make rows and gone keys
-    /// remove them. If the surviving rows changed order, they are all made again,
-    /// since the tree cannot move a node yet.
-    ///
-    /// In a scroll container only the rows in the current window are made (see
-    /// [`virtual_sync`](Self::virtual_sync)). `full` says the list itself may have
-    /// changed, so every key is worked out and checked; when only the window
-    /// moved, just the keys of the rows in it are.
+    /// Matches an `x-for`'s rows to its list by key. If surviving rows changed order,
+    /// all are made again. `full` checks every key; otherwise only the visible ones.
     pub(super) fn sync_for<S: UiState>(
         &mut self,
         id: usize,
@@ -293,13 +274,8 @@ impl Live {
         };
     }
 
-    /// Moves the window of every virtual `x-for` to what its container now shows,
-    /// after a layout has said where things are. Returns whether anything moved,
-    /// in which case the tree needs laying out again.
-    ///
-    /// The rows are assumed to be one height. Their spacing is measured from the
-    /// rows that are mounted: it is how far the last one is from the first,
-    /// divided by how many steps that is.
+    /// Mounts the rows now in view of each virtual `x-for`. Returns true if the tree
+    /// needs another layout. Rows are assumed to be one height.
     pub(super) fn virtual_sync<S: UiState>(&mut self, state: &S, update: &mut Update) -> bool {
         let mut moved = false;
         for node in 0..self.module.nodes.len() {

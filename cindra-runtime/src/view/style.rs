@@ -1,13 +1,7 @@
-//! Turning the IR's styles into what the tree understands.
+//! Resolves IR styles into layout, paint and text settings.
 //!
-//! A node's look is layers of declarations: its own style first, then any
-//! `:class` patches that are switched on, each overriding the last. Resolving them
-//! gives a layout style for Taffy and a paint style for the painter.
-//!
-//! A box with no background declared paints nothing, so what is behind it shows
-//! through. Variants (`hover:`, `active:`) can change a box's background but not
-//! its layout or its text; a variant background needs a base background too,
-//! or the box is the wrong colour until the variant applies.
+//! Layers apply in order. A box with no background paints nothing. Variants change
+//! only the background.
 
 use cindra_ir::{
     Align, Decl, Display, Distribute, FlexDirection, Length, NodeKind, Side, State, Style,

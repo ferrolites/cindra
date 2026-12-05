@@ -1,12 +1,7 @@
-//! The right-click menu of a text input.
+//! The right-click menu of text inputs, drawn with ordinary tree nodes.
 //!
-//! The runtime draws it itself, as ordinary tree nodes on top of everything: a
-//! panel placed at the pointer with one row per command. It needs no native menu
-//! library, and it can be tested without a window like anything else.
-//!
-//! Copy, cut and paste need the operating system's clipboard, which the view
-//! cannot reach. It asks for them with a [`ClipboardRequest`](super::ClipboardRequest)
-//! in its [`Update`](super::Update).
+//! Clipboard commands are returned as a [`ClipboardRequest`](super::ClipboardRequest)
+//! for the platform to carry out.
 
 use cindra_ir::{NodeKey, NodeKind};
 use taffy::style_helpers::{auto, length};

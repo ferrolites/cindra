@@ -1,0 +1,20 @@
+<!-- The list app of `testing::roster`, in a scroll container. -->
+<main class="flex flex-col items-start gap-2 p-2 bg-zinc-950">
+  <button id="add" class="px-3 py-2 rounded-md bg-blue-600 hover:bg-blue-500"
+          @click="add()">Add person</button>
+  <div id="list" class="overflow-y-auto flex flex-col gap-1 w-96 h-96 bg-zinc-900">
+    <template x-for="(person, i) in people" :key="person.id">
+      <div id="row" class="flex gap-2 px-2 py-1 h-8 bg-slate-800"
+           :class="{ 'bg-blue-900': selected == person.id }"
+           @click="select(person.id)">
+        <span id="name" class="w-40" x-text="person.name"></span>
+        <span id="number" class="w-8" x-text="i + 1"></span>
+        <button id="remove" class="px-2 rounded bg-red-600"
+                @click="remove(person.id)">x</button>
+        <template x-if="selected == person.id">
+          <span id="star">*</span>
+        </template>
+      </div>
+    </template>
+  </div>
+</main>

@@ -153,16 +153,12 @@ fn what_is_outside_the_subset_is_refused() {
     let cases = [
         ("<div class=\"border\"></div>", "borders are not drawn yet"),
         ("<div class=\"floaty\"></div>", "unsupported class `floaty`"),
-        (
-            "<div x-text=\"name\"></div>",
-            "`x-text` is not supported yet",
-        ),
-        (
-            "<div @click=\"go()\"></div>",
-            "`@click` is not supported yet",
-        ),
+        ("<div class=\"w-inf\"></div>", "unsupported class"),
+        ("<div class=\"p-1e9\"></div>", "unsupported class"),
+        ("<div x-text=\"name\"></div>", "the app has no field `name`"),
+        ("<div @click=\"go()\"></div>", "the app has no action `go`"),
         ("<div style=\"color: red\"></div>", "use classes"),
-        ("<template></template>", "not supported yet"),
+        ("<template></template>", "root cannot be a <template>"),
         (
             "<div class=\"hover:bg-red-500\"></div>",
             "need a `bg-*` class",

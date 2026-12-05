@@ -1,20 +1,7 @@
-//! Text inside the tree: shaping it, measuring it for layout, and holding it for
-//! the painter.
+//! Text in the tree: shaping, measuring and input editing.
 //!
-//! A node's text is a [`TextBlock`]: the string, how it looks, and the paragraph
-//! Parley shapes from them. Shaping is the costly step, so it is done once per
-//! change; breaking the paragraph into lines for a width is cheap and is redone
-//! whenever layout asks.
-//!
-//! Fonts come from the system, looked up by name only when text is first used.
-//! The default family list is `Arial, Helvetica, sans-serif`.
-//!
-//! A text input's block also holds a Parley [`PlainEditor`], which owns the
-//! string, the caret and the selection, and shapes the paragraph itself. An input
-//! is one line, and its text slides sideways to keep the caret in the box.
-//!
-//! Limits for now: a node with text must be a leaf, there is no alignment,
-//! wrapping control or font family choice, and an input's caret does not blink.
+//! Shaping happens once per change. Inputs use Parley's [`PlainEditor`], are one
+//! line, and slide sideways to keep the caret visible. Fonts come from the system.
 
 use parley::{
     FontContext, FontFamily, Layout, LayoutContext, PlainEditor, PlainEditorDriver, StyleProperty,

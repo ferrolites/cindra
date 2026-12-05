@@ -1,12 +1,5 @@
-//! How the runtime talks to the app's own data.
-//!
-//! The app is a plain struct. This module lets the runtime read its fields, call
-//! its methods and learn what changed, without knowing anything else about it.
-//! `#[derive(UiState)]` will write the implementations; until the macros exist
-//! they are written by hand (see [`testing::counter`](crate::testing::counter)).
-//!
-//! Not written yet: `Tracked<T>` and `UiSet` (state the runtime can see changing)
-//! and `Ctx` (what an action can ask of the runtime, such as async work).
+//! How the runtime reads and calls app data. `#[derive(UiState)]` implements it; see
+//! [`reflect`](crate::reflect).
 
 use std::borrow::Cow;
 use std::fmt;
@@ -122,10 +115,14 @@ pub trait UiState {
     /// Runs an action with its arguments.
     fn call(&mut self, action: ActionIdx, args: &[Value<'static>]) -> Result<(), StateError>;
 
-    /// Which fields of the app struct changed since the last call, then forgets
-    /// them. Only top-level fields are reported for now, so a change deep inside
-    /// one re-runs everything that reads that field.
+    /// The top-level fields changed since the last call.
     fn take_changed(&mut self) -> Vec<FieldIdx>;
+
+    /// A hash of a top-level field, compared after each action. `None` leaves change
+    /// reporting to [`take_changed`](Self::take_changed).
+    fn fingerprint(&self, _field: FieldIdx) -> Option<u64> {
+        None
+    }
 }
 
 #[cfg(test)]

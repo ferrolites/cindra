@@ -1,31 +1,20 @@
-//! The `winit` event loop.
-//!
-//! The loop sits at `ControlFlow::Wait`, so with nothing happening the process
-//! sleeps. Each event becomes an [`Input`]; if the view says something changed,
-//! the damage is remembered and one redraw is requested. Several events before the
-//! redraw arrives paint once, over the union of their damage.
+//! The `winit` event loop. It waits when idle and repaints only damaged areas.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cindra_ir::IrModule;
 use softbuffer::{Context, Surface as SbSurface};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use super::clipboard::Clipboard;
 use super::frame::Frame;
-
-/// Two presses this close in time and place are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(500);
-const DOUBLE_CLICK_SLOP: f64 = 4.0;
-
-/// How far one notch of a mouse wheel scrolls, in pixels.
-const LINE_PIXELS: f32 = 40.0;
 use super::window::{PlatformError, WindowConfig};
 use crate::state::UiState;
 use crate::ui::IRect;
@@ -33,10 +22,44 @@ use crate::ui::{Edit, Motion};
 use crate::view::ClipboardRequest;
 use crate::view::{Input, View};
 
+/// Two presses this close in time and place are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+const DOUBLE_CLICK_SLOP: f64 = 4.0;
+
+/// How far one notch of a mouse wheel scrolls, in pixels.
+const LINE_PIXELS: f32 = 40.0;
+
+/// Hands an open window a new module, from any thread.
+#[derive(Clone)]
+pub struct Reloader(EventLoopProxy<IrModule>);
+
+impl Reloader {
+    /// Sends the module to the window, which wakes, swaps it in and keeps the
+    /// app's data and what was on screen. A module the app cannot use is reported
+    /// and the old one stays. Returns false once the window has closed.
+    pub fn reload(&self, module: IrModule) -> bool {
+        self.0.send_event(module).is_ok()
+    }
+}
+
 /// Opens a window and drives the view until it closes.
 pub fn run<S: UiState>(view: View<S>, config: WindowConfig) -> Result<(), PlatformError> {
-    let event_loop = EventLoop::new().map_err(|e| PlatformError::EventLoop(e.to_string()))?;
+    run_reloadable(view, config, |_| {})
+}
+
+/// [`run`], giving `start` the means to replace the module while the window is
+/// open. `start` is called once, before the loop begins, and would typically
+/// start a thread that watches files.
+pub fn run_reloadable<S: UiState>(
+    view: View<S>,
+    config: WindowConfig,
+    start: impl FnOnce(Reloader),
+) -> Result<(), PlatformError> {
+    let event_loop = EventLoop::<IrModule>::with_user_event()
+        .build()
+        .map_err(|e| PlatformError::EventLoop(e.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    start(Reloader(event_loop.create_proxy()));
 
     let mut host = Host {
         view,
@@ -216,7 +239,24 @@ impl<S: UiState> Host<S> {
     }
 }
 
-impl<S: UiState> ApplicationHandler for Host<S> {
+impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, module: IrModule) {
+        let started = Instant::now();
+        match self.view.replace_module(module) {
+            Ok(update) => {
+                if let Some(damage) = update.damage {
+                    self.add_damage(damage);
+                }
+                self.follow_caret();
+                eprintln!(
+                    "cindra: reloaded in {:.1} ms",
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+            Err(error) => eprintln!("cindra: not reloaded: {error}"),
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;

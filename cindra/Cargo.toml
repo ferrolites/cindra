@@ -12,3 +12,5 @@ description = "Native HTML-driven GUI toolkit"
 [dependencies]
 cindra-macros = { workspace = true }
 cindra-runtime = { workspace = true }
+# Only debug builds call it, for dev mode. A release build links none of it.
+cindra-compiler = { workspace = true }

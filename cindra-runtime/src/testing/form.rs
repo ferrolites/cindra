@@ -1,7 +1,4 @@
-//! A form and its compiled module, written by hand: the fixture for `x-model`.
-//!
-//! A text input bound to `name`, a label echoing it, and one input for each tag,
-//! so that writing from inside an `x-for` is covered too.
+//! A form app, used to test `x-model`.
 
 use cindra_ir::*;
 

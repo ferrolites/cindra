@@ -1,8 +1,7 @@
-//! A small retained UI: node arena + Taffy layout + text + hit-testing + damage.
+//! The retained node tree: layout, text, hit-testing, focus and damage.
 //!
-//! [`UiTree`] holds only generic state. Application behaviour stays in the app:
-//! each node carries an opaque `payload`, and [`UiTree::release`] returns the
-//! clicked node so the app can map it to an action.
+//! The tree knows nothing about the app. Each node carries a `payload`, and
+//! [`UiTree::release`] returns the clicked node.
 
 mod arena;
 mod damage;
@@ -14,7 +13,6 @@ mod text;
 
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
-/// Boxes and text are drawn so far; scrolling comes later.
 pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
@@ -40,6 +38,13 @@ pub struct Stats {
     /// Render + blit time of the last paint (excludes present).
     pub last_paint_ms: f64,
     pub last_present_ms: f64,
+}
+
+/// A text input's contents, caret and undo history, lifted out of a tree.
+pub struct InputMemory {
+    block: text::TextBlock,
+    /// Whether the app owns the string, through `x-model`.
+    has_model: bool,
 }
 
 /// The retained UI tree plus its layout, input and damage state.
@@ -301,6 +306,37 @@ impl UiTree {
     pub fn under_cursor(&self) -> Option<NodeId> {
         let (x, y) = self.cursor?;
         self.hit_test(x, y)
+    }
+
+    /// Lifts an input's editor out, leaving the node without text. `None` for a
+    /// node that is not an input.
+    pub fn take_input(&mut self, id: NodeId, has_model: bool) -> Option<InputMemory> {
+        let node = self.arena.node_mut(id);
+        if node.kind != NodeKind::TextInput {
+            return None;
+        }
+        let block = node.text.take()?;
+        Some(InputMemory { block, has_model })
+    }
+
+    /// Gives an input the editor of one from another tree, keeping the look this
+    /// node has. If the app owns the string and it now differs, the app wins.
+    pub fn put_input(&mut self, id: NodeId, memory: InputMemory) {
+        let node = self.arena.node(id);
+        let Some(current) = node.text.as_ref() else {
+            return;
+        };
+        if node.kind != NodeKind::TextInput
+            || (memory.has_model && current.content() != memory.block.content())
+        {
+            return;
+        }
+        let style = current.style();
+        let mut block = memory.block;
+        block.set_style(style);
+        self.arena.node_mut(id).text = Some(block);
+        self.reshape_input(id);
+        self.text_changed(id);
     }
 
     /// The text selected in the focused input.

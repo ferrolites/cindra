@@ -1,35 +1,31 @@
-//! Turning a compiled module into a live [`UiTree`](crate::ui::UiTree), and keeping the two in step
-//! with the app's state.
-//!
-//! A [`View`] is the whole runtime minus the operating system. It is fed plain
-//! [`Input`] and answers with an [`Update`] saying what changed. It never blocks,
-//! sleeps or draws to a window, so everything it does can be tested by calling
-//! it.
-//!
-//! It is the only part that knows about all three of the IR, the app's state and
-//! the tree.
+//! Mounts a module into a [`UiTree`](crate::ui::UiTree) and keeps it in step with
+//! the app's state.
 //!
 //! | File | Job |
 //! | --- | --- |
-//! | `mount` | Creates and removes tree nodes, one per place a module node appears |
-//! | `style` | Turns the module's styles into layout and paint settings |
-//! | `eval` | Works out an expression's value |
-//! | `bindings` | Applies values to nodes, re-runs what depends on a change, and keeps `x-if` and `x-for` in step |
+//! | `mount` | Creates and removes tree nodes |
+//! | `bindings` | Applies bindings, `x-if` and `x-for` |
+//! | `eval` | Evaluates expressions |
+//! | `style` | Resolves styles |
+//! | `menu` | The right-click menu of inputs |
+//! | `retain` | Keeps UI state across a reload |
 
 mod bindings;
 pub mod eval;
 mod menu;
 mod mount;
+mod retain;
 pub(crate) mod style;
 
 use std::fmt;
 
-use cindra_ir::{Action, ActionIdx, Event, IrModule, NodeKey, Target, ValidateError};
+use cindra_ir::{Action, ActionIdx, Event, FieldIdx, IrModule, NodeKey, Target, ValidateError};
 use vello_cpu::Resources;
 
 pub use eval::EvalError;
 use menu::{Command, Menu};
 use mount::Live;
+use retain::Retained;
 
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
@@ -156,11 +152,20 @@ impl fmt::Display for MountError {
 
 impl std::error::Error for MountError {}
 
+/// Every top-level field's fingerprint, in order.
+fn fingerprints<S: UiState>(state: &S, count: usize) -> Vec<Option<u64>> {
+    (0..count)
+        .map(|at| state.fingerprint(FieldIdx(at as u32)))
+        .collect()
+}
+
 /// A module on screen, bound to an app.
 pub struct View<S: UiState> {
     live: Live,
     state: S,
     painter: Option<Painter>,
+    /// The last fingerprint of each top-level field.
+    prints: Vec<Option<u64>>,
     /// The open right-click menu.
     menu: Option<Menu>,
     resources: Resources,
@@ -177,7 +182,10 @@ impl<S: UiState> View<S> {
         if let Some(error) = update.errors.into_iter().next() {
             return Err(MountError::Eval(error));
         }
+        let count = S::table().structs.first().map_or(0, |app| app.fields.len());
+        let prints = fingerprints(&state, count);
         let mut view = View {
+            prints,
             live,
             state,
             painter: None,
@@ -327,10 +335,21 @@ impl<S: UiState> View<S> {
         if let Some(error) = update.errors.into_iter().next() {
             return Err(MountError::Eval(error));
         }
-        self.live = fresh;
-        // Its nodes went with the old tree.
-        self.menu = None;
+        // Its nodes go with the old tree.
+        self.close_menu();
+        let old = std::mem::replace(&mut self.live, fresh);
+        // The new tree already shows the app as it is now.
+        self.state.take_changed();
+        self.prints = fingerprints(&self.state, self.prints.len());
 
+        let mut old = old;
+        let modelled = old.model_inputs();
+        let retained = Retained::take(&mut old.tree, &modelled);
+
+        // Scrolling needs to know how long the contents are, so lay out first,
+        // and again for the rows the restored position shows.
+        self.finish(Update::default());
+        retained.restore(&mut self.live.tree);
         let mut update = self.finish(Update::default());
         update.damage = Some(self.full_damage());
         Ok(update)
@@ -499,7 +518,19 @@ impl<S: UiState> View<S> {
 
     /// Runs what depends on the fields the app says have changed.
     fn react(&mut self, update: &mut Update) {
-        let changed = self.state.take_changed();
+        let mut changed = self.state.take_changed();
+        for (at, now) in fingerprints(&self.state, self.prints.len())
+            .into_iter()
+            .enumerate()
+        {
+            let field = FieldIdx(at as u32);
+            if now != self.prints[at] {
+                self.prints[at] = now;
+                if !changed.contains(&field) {
+                    changed.push(field);
+                }
+            }
+        }
         self.live.react(&self.state, &changed, update);
     }
 

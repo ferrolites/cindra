@@ -17,12 +17,13 @@ No dates. Order can change as we learn things. Design details are in the
 - `x-if`, and `x-for` with keyed rows
 - Scroll containers with a virtualized list (rows of one height)
 - Single-line text inputs with `x-model`: keyboard editing, drag selection, IME, the clipboard, undo and a right-click menu
+- State macros, the HTML compiler and hot reload
 
 ## Next
 
 1. Accessibility
-2. State macros, HTML/CSS compiler and hot reload (static markup compiles; see
-   [the plan](COMPILER_PLAN.md))
+2. Components and computed methods (see [the plan](COMPILER_PLAN.md))
+3. The `cindra` CLI
 
 ## Phase 1 gate
 

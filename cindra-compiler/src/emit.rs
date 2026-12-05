@@ -1,18 +1,17 @@
-//! Turning the element tree into IR.
-//!
-//! Nodes are written parents first, as the IR wants them. Two things CSS does by
-//! itself are done here, because the IR does not: text colour and size are
-//! inherited, and an element without `flex` stacks its children as a block would.
+//! Turns the element tree into IR. It also applies text inheritance and block
+//! layout, which the IR does not have.
 
 use std::collections::HashSet;
 
 use cindra_ir::{
-    Color, Content, Decl, FieldTable, FlexDirection, IrModule, IrNode, Length, NodeIdx, NodeKey,
-    NodeKind, State, StrIdx, Style, StyleIdx,
+    Action, ActionIdx, Binding, Color, Content, Decl, Event, EventBinding, FieldTable,
+    FlexDirection, IrModule, IrNode, Length, LocalIdx, NodeIdx, NodeKey, NodeKind, State, StrIdx,
+    Style, StyleIdx, Target, Type,
 };
 
 use crate::CompileError;
 use crate::classes::{self, Classes};
+use crate::expr::{Local, Parser, describe};
 use crate::markup::Element;
 
 /// Elements the subset knows. They differ only in what a screen reader will
@@ -32,8 +31,14 @@ struct Inherited {
     font_size: Option<f32>,
 }
 
+/// Loop variables are numbered in a 64-bit set by the IR's checks.
+const MAX_LOCALS: usize = 64;
+
 struct Emitter<'a> {
     source: &'a str,
+    table: &'a FieldTable,
+    /// The loop variables in force where the walk is now.
+    locals: Vec<Local>,
     module: IrModule,
     ids: HashSet<String>,
 }
@@ -45,6 +50,8 @@ pub(crate) fn emit(
 ) -> Result<IrModule, CompileError> {
     let mut emitter = Emitter {
         source,
+        table,
+        locals: Vec::new(),
         module: IrModule {
             schema: table.schema_hash(),
             strings: Vec::new(),
@@ -74,13 +81,12 @@ impl Emitter<'_> {
         path: &str,
         mut inherited: Inherited,
     ) -> Result<(), CompileError> {
+        if element.name == "template" {
+            return self.template(element, parent, path, inherited);
+        }
         let is_input = element.name == "input";
         if !is_input && !ELEMENTS.contains(&element.name.as_str()) {
-            let message = if element.name == "template" {
-                "<template> with `x-if` and `x-for` is not supported yet".to_string()
-            } else {
-                format!("unsupported element <{}>", element.name)
-            };
+            let message = format!("unsupported element <{}>", element.name);
             return Err(self.error(element, message));
         }
         self.check_attributes(element)?;
@@ -120,8 +126,15 @@ impl Emitter<'_> {
             // A path starts with `/`, so it is unlikely to be anyone's id.
             None => NodeKey::from_id(&format!("{path}/")),
         };
+        let bound_text = element.attribute("x-text").is_some();
+        if bound_text && !(element.text.is_empty() && element.children.is_empty()) {
+            return Err(self.error(element, "an element with `x-text` must be empty"));
+        }
+        if bound_text && (is_input || kind == NodeKind::Scroll) {
+            return Err(self.error(element, "`x-text` cannot go on this element"));
+        }
         let text = (!element.text.is_empty()).then(|| self.string(&element.text));
-        let shows_text = text.is_some() || is_input;
+        let shows_text = text.is_some() || bound_text || is_input;
         let style = self.style(element, classes, inherited, shows_text, is_input)?;
 
         let here = NodeIdx(self.module.nodes.len() as u32);
@@ -132,6 +145,7 @@ impl Emitter<'_> {
             content: Content::Element { kind, text },
             style,
         });
+        self.directives(element, here, shows_text)?;
         for (position, child) in element.children.iter().enumerate() {
             let path = format!("{path}/{position}");
             self.element(child, Some(here), &path, inherited)?;
@@ -143,7 +157,13 @@ impl Emitter<'_> {
     fn check_attributes(&self, element: &Element) -> Result<(), CompileError> {
         for (name, value) in &element.attributes {
             let problem = match name.as_str() {
-                "class" | "id" => continue,
+                "class" | "id" | "x-text" | "x-show" | ":class" | "@click" => continue,
+                "x-model" if element.name == "input" => continue,
+                "x-model" => "`x-model` goes on an <input>".to_string(),
+                "x-if" | "x-for" | ":key" => format!("`{name}` goes on a <template>"),
+                n if n.starts_with("x-model.") || n.starts_with("@click.") => {
+                    format!("modifiers are not supported yet: `{n}`")
+                }
                 "type" if element.name == "button" && value == "button" => continue,
                 "type" if element.name == "input" && value == "text" => continue,
                 "type" => format!("`type=\"{value}\"` is not supported"),
@@ -156,6 +176,251 @@ impl Emitter<'_> {
             return Err(self.error(element, problem));
         }
         Ok(())
+    }
+
+    /// A parser for one attribute's value, writing into the module.
+    fn parser(&mut self, element: &Element, value: &str) -> Result<Parser<'_>, CompileError> {
+        let source = self.source;
+        Parser::new(value, self.table, &self.locals, &mut self.module.exprs)
+            .map_err(|why| CompileError::at(source, element.offset, why))
+    }
+
+    /// The bindings and events an element asks for.
+    fn directives(
+        &mut self,
+        element: &Element,
+        node: NodeIdx,
+        shows_text: bool,
+    ) -> Result<(), CompileError> {
+        for (name, value) in &element.attributes {
+            // Every error from here names the attribute it came from.
+            let source = self.source;
+            let fail = |why: String| {
+                CompileError::at(source, element.offset, format!("{name}=\"{value}\": {why}"))
+            };
+            match name.as_str() {
+                "x-text" => {
+                    let (expr, ty) = self.parser(element, value)?.whole().map_err(fail)?;
+                    if matches!(ty, Type::List(_) | Type::Struct(_)) {
+                        return Err(fail(format!("{} cannot be shown as text", describe(&ty))));
+                    }
+                    self.bind(node, Target::Text, expr);
+                }
+                "x-show" => {
+                    let expr = self
+                        .parser(element, value)?
+                        .whole_of(&Type::Bool, "`x-show`")
+                        .map_err(fail)?;
+                    self.bind(node, Target::Show, expr);
+                }
+                "x-model" => {
+                    // The runtime writes what was typed, which is text.
+                    let expr = self
+                        .parser(element, value)?
+                        .whole_of(&Type::Str, "`x-model`")
+                        .map_err(fail)?;
+                    if !matches!(
+                        self.module.exprs[expr.0 as usize],
+                        cindra_ir::Expr::Path { .. }
+                    ) {
+                        return Err(fail("`x-model` needs a field to write to".into()));
+                    }
+                    self.bind(node, Target::Model, expr);
+                }
+                ":class" => {
+                    let entries = self.parser(element, value)?.class_map().map_err(fail)?;
+                    for (list, condition) in entries {
+                        let style = self.patch(&list, shows_text).map_err(fail)?;
+                        self.bind(node, Target::Class(style), condition);
+                    }
+                }
+                "@click" => {
+                    let (action, arguments) = self.parser(element, value)?.call().map_err(fail)?;
+                    self.module.events.push(EventBinding {
+                        node,
+                        event: Event::Click,
+                        action: Action::Call(ActionIdx(action as u32), arguments),
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn bind(&mut self, node: NodeIdx, target: Target, expr: cindra_ir::ExprIdx) {
+        self.module.bindings.push(Binding { node, target, expr });
+    }
+
+    /// The style a `:class` entry lays over the element's own while it is on.
+    fn patch(&mut self, list: &str, shows_text: bool) -> Result<StyleIdx, String> {
+        let mut classes = Classes::default();
+        for class in list.split_whitespace() {
+            classes::apply(class, &mut classes)?;
+        }
+        if classes.scrolls {
+            return Err("scrolling cannot be switched on and off".into());
+        }
+        let mut base = Vec::new();
+        base.extend(classes.direction.map(Decl::FlexDirection));
+        base.extend(classes.base);
+        if classes.text_color.is_some() || classes.font_size.is_some() {
+            // Children would not follow, since the IR does not inherit.
+            if !shows_text {
+                return Err("text classes in `:class` go on the element with the text".into());
+            }
+            base.extend(classes.text_color.map(Decl::TextColor));
+            base.extend(classes.font_size.map(Decl::FontSize));
+        }
+        let variants = [
+            (State::Hover, classes.hover),
+            (State::Active, classes.active),
+        ]
+        .into_iter()
+        .filter(|(_, decls)| !decls.is_empty())
+        .collect();
+        Ok(self.shared_style(Style { base, variants }))
+    }
+
+    /// `<template x-if>` or `<template x-for>`.
+    fn template(
+        &mut self,
+        element: &Element,
+        parent: Option<NodeIdx>,
+        path: &str,
+        inherited: Inherited,
+    ) -> Result<(), CompileError> {
+        let Some(parent) = parent else {
+            return Err(self.error(element, "the root cannot be a <template>"));
+        };
+        if element.children.is_empty() || !element.text.is_empty() {
+            return Err(self.error(element, "a <template> holds elements"));
+        }
+        for (name, _) in &element.attributes {
+            if !matches!(name.as_str(), "x-if" | "x-for" | ":key") {
+                return Err(self.error(element, format!("`{name}` cannot go on a <template>")));
+            }
+        }
+
+        let outer = self.locals.len();
+        let content = match (element.attribute("x-if"), element.attribute("x-for")) {
+            (Some(condition), None) => {
+                let source = self.source;
+                let cond = self
+                    .parser(element, condition)?
+                    .whole_of(&Type::Bool, "`x-if`")
+                    .map_err(|why| {
+                        CompileError::at(source, element.offset, format!("x-if: {why}"))
+                    })?;
+                Content::If { cond }
+            }
+            (None, Some(clause)) => self.for_clause(element, clause)?,
+            _ => {
+                return Err(self.error(element, "a <template> needs `x-if` or `x-for`"));
+            }
+        };
+
+        // Keyed like any node, though it never shows.
+        let here = NodeIdx(self.module.nodes.len() as u32);
+        let style = self.shared_style(Style::default());
+        self.module.nodes.push(IrNode {
+            key: NodeKey::from_id(&format!("{path}/")),
+            parent: Some(parent),
+            end: here,
+            content,
+            style,
+        });
+        for (position, child) in element.children.iter().enumerate() {
+            let path = format!("{path}/{position}");
+            self.element(child, Some(here), &path, inherited)?;
+        }
+        self.module.nodes[here.0 as usize].end = NodeIdx(self.module.nodes.len() as u32);
+        self.locals.truncate(outer);
+        Ok(())
+    }
+
+    /// `item in list` or `(item, i) in list`, with `:key`. Leaves the loop
+    /// variables in force for the template's contents.
+    fn for_clause(&mut self, element: &Element, clause: &str) -> Result<Content, CompileError> {
+        let source = self.source;
+        let fail = |why: String| CompileError::at(source, element.offset, why);
+        let shape = || fail(format!("write `x-for` as `item in list`, found `{clause}`"));
+
+        let (names, list) = clause.split_once(" in ").ok_or_else(shape)?;
+        let names = names.trim();
+        let (item, index) = match names.strip_prefix('(').and_then(|n| n.strip_suffix(')')) {
+            Some(pair) => {
+                let (item, index) = pair.split_once(',').ok_or_else(shape)?;
+                (item.trim(), Some(index.trim()))
+            }
+            None => (names, None),
+        };
+        let is_name = |n: &str| {
+            n.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        if !is_name(item) || index.is_some_and(|i| !is_name(i) || i == item) {
+            return Err(shape());
+        }
+        if self.locals.len() + 2 > MAX_LOCALS {
+            return Err(fail("too many nested loops".into()));
+        }
+
+        let (list, ty) = self
+            .parser(element, list)?
+            .whole()
+            .map_err(|why| fail(format!("x-for: {why}")))?;
+        let Type::List(item_type) = ty else {
+            return Err(fail(format!("x-for needs a list, found {}", describe(&ty))));
+        };
+        let Some(key) = element.attribute(":key") else {
+            return Err(fail(
+                "`x-for` needs a `:key`, such as `:key=\"item.id\"`".into(),
+            ));
+        };
+
+        let item_local = LocalIdx(self.locals.len() as u32);
+        self.locals.push(Local {
+            name: item.to_string(),
+            index: item_local,
+            ty: *item_type,
+        });
+        let index = index.map(|name| {
+            let local = LocalIdx(self.locals.len() as u32);
+            self.locals.push(Local {
+                name: name.to_string(),
+                index: local,
+                ty: Type::Int {
+                    signed: false,
+                    bits: 64,
+                },
+            });
+            local
+        });
+
+        let (key, key_type) = self
+            .parser(element, key)?
+            .whole()
+            .map_err(|why| fail(format!(":key: {why}")))?;
+        if !matches!(key_type, Type::Int { .. } | Type::Str) {
+            return Err(fail("a `:key` is an integer or text".into()));
+        }
+        Ok(Content::For {
+            list,
+            key,
+            item: item_local,
+            index,
+        })
+    }
+
+    fn shared_style(&mut self, style: Style) -> StyleIdx {
+        // Elements that look alike share one entry.
+        let found = self.module.styles.iter().position(|s| *s == style);
+        let at = found.unwrap_or_else(|| {
+            self.module.styles.push(style);
+            self.module.styles.len() - 1
+        });
+        StyleIdx(at as u32)
     }
 
     fn style(
@@ -203,15 +468,7 @@ impl Emitter<'_> {
         .into_iter()
         .filter(|(_, decls)| !decls.is_empty())
         .collect();
-        let style = Style { base, variants };
-
-        // Elements that look alike share one entry.
-        let found = self.module.styles.iter().position(|s| *s == style);
-        let at = found.unwrap_or_else(|| {
-            self.module.styles.push(style);
-            self.module.styles.len() - 1
-        });
-        Ok(StyleIdx(at as u32))
+        Ok(self.shared_style(Style { base, variants }))
     }
 
     fn string(&mut self, text: &str) -> StrIdx {

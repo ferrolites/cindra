@@ -10,13 +10,13 @@
 **Native desktop apps in Rust, with the UI written in HTML.**<br>
 No webview, no JavaScript, and no GPU context just to draw some buttons.
 
-[Why](#why) · [Try it](#what-you-can-run-today) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Why](#why) · [Try it](#try-it) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 > [!WARNING]
-> **Cindra is very young.** Today it can lay out boxes, handle hover and clicks,
-> and repaint only what changed. It can't read HTML or draw text yet....
+> **Cindra is very young.** You can build a small app with it today, but there is
+> no accessibility support yet and any release may break the API.
 
 ## Why
 
@@ -27,71 +27,80 @@ they do.
 
 So Cindra takes the parts of the web that are nice to write and leaves the rest.
 
-- **A strict subset of HTML and CSS.** Flexbox, grid and Tailwind-style classes.
-  If something isn't supported, you get an error that tells you where.
+- **A strict subset of HTML.** Flexbox and Tailwind-style classes. If something
+  isn't supported, you get an error that tells you where.
 - **Alpine-style attributes** such as `x-for`, `x-model` and `@click`.
 - **Your state is a plain struct.** No virtual DOM, no hooks, no `Rc<RefCell>`
   maze. Methods take `&mut self` and change things.
 - **Drawn on the CPU.** Only the damaged parts of the window get repainted.
-- **One compiled format** for both hot reload and release builds, and release
-  binaries ship without any parser.
+- **Hot reload in debug builds.** Release binaries carry the compiled screen and
+  no parser.
 
-## What it should look like
+## What it looks like
 
-This is the goal, not what works today.
+`todo.html`:
 
 ```html
-<main class="p-6 flex flex-col gap-4">
-  <input x-model.debounce="search" placeholder="Search team..." />
+<main class="flex flex-col gap-3 p-4 bg-zinc-950 text-white">
+  <input class="px-2 h-8 rounded bg-zinc-800" x-model="draft">
+  <button class="h-8 rounded bg-blue-600" @click="add()">Add</button>
 
-  <template x-for="user in users" :key="user.id">
-    <button @click="select_user(user.id)" x-text="user.name"></button>
+  <template x-for="(todo, i) in todos" :key="i">
+    <p x-text="todo"></p>
   </template>
 </main>
 ```
 
+`main.rs`:
+
 ```rust
+use cindra::prelude::*;
+
 #[derive(UiState, Default)]
 struct App {
-    search: String,
-    selected_id: Option<u32>,
-    users: Tracked<Vec<User>>,
+    draft: String,
+    todos: Tracked<Vec<String>>,
 }
 
 #[ui_actions]
 impl App {
-    fn select_user(&mut self, id: u32) {
-        self.selected_id = Some(id);
+    fn add(&mut self) {
+        self.todos.push(std::mem::take(&mut self.draft));
     }
 }
 
-fn main() {
-    App::default().run("ui/index.html");
+fn main() -> cindra::Result {
+    cindra::window("To-do").run(App::default(), ui!("todo.html"))
 }
 ```
 
-## What you can run today
+## Try it
+
+Cindra is not on crates.io yet.
 
 ```sh
 git clone https://github.com/BersisSe/cindra
 cd cindra
-cargo run --release -p cindra-runtime --example demo
+cargo run -p cindra --example todo
 ```
 
-On Windows 11, its first frame at 1080p uses about 10 MB of private working set.
-That's boxes only, with no text or accessibility tree, so expect the number to
-grow. The target for a real app is 25 MB or less at idle.
+Edit `cindra/examples/todo/todo.html` while the window is open and save.
+
+Measured on Windows 11, release builds, private working set: the boxes-only demo
+uses about 10 MB at 1080p, and a counter with text about 10.7 MB. The target for
+a bare app is 25 MB or less at idle. Accessibility is not in these numbers.
 
 ## Where it's going
 
 | Status | Milestone |
 | :----: | --------- |
 | ✅ | Window, CPU rendering and dirty-region repaint |
-| ✅ | Flexbox layout, hover and click |
-| ⬜ | Text, input editing, IME and accessibility |
-| ⬜ | Smooth scrolling through 10,000 rows |
-| ⬜ | HTML/CSS compiler and state macros |
-| ⬜ | Hot reload and the `cindra` CLI |
+| ✅ | Flexbox layout, scrolling and virtualized lists |
+| ✅ | Text and input editing, clipboard and IME |
+| ✅ | HTML compiler, state macros and hot reload |
+| ⬜ | Accessibility |
+| ⬜ | Components, grid and more of CSS |
+| ⬜ | The `cindra` CLI |
 
 See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
 the [technical spec](TechSpecs.md) and the

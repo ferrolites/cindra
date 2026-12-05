@@ -1,6 +1,6 @@
 # HTML compiler plan
 
-Draft, 2026-12-05. Milestone 1 is built; the rest is not. It plans `cindra-compiler`: HTML in,
+Milestones 1 to 4 are built; 5 and 6 are not. This plans `cindra-compiler`: HTML in,
 `IrModule` out. The markup rules are in sections 3 to 5 of the
 [spec](TechSpecs.md); the crate's job and dependencies are in section 2.4 of the
 [architecture notes](TechArchitecture.md).
@@ -47,13 +47,18 @@ Each ends with something that runs.
 1. **Static markup.** (done) Elements, text, `id`, and a first set of utility classes
    (flex, gap, padding, size, background, text colour and size, radius). Done when
    a hand-written `.html` shows in a window.
-2. **Expressions and directives**, against a field table written by hand:
+2. **Expressions and directives** (done, except as below), against a field table written by hand:
    `x-text`, `x-show`, `:class`, `@click`, `x-if`, `x-for` with `:key`, `x-model`.
    `overflow-y-auto` becomes a scroll container. Done when the three fixtures
    compile from HTML.
-3. **Field table from source**, and `#[derive(UiState)]` and `#[ui_actions]` in
+
+   Left out of it: `a ? b : c`, `.length`, `toggle()` and `set()`, placeholders,
+   and borders. The hand-written Rust modules are still there, since the
+   runtime's own tests use them.
+3. **Field table from source** (done), and `#[derive(UiState)]` and `#[ui_actions]` in
    `cindra-macros`. Done when an app has no hand-written `UiState`.
-4. **`cindra dev`:** watch, recompile, `replace_module`. Done when saving a file
+4. **`cindra dev`** (done without a command: every debug build is in dev mode,
+   `ui!` embeds the screen, and release builds have no watcher or compiler): watch, recompile, `replace_module`. Done when saving a file
    changes the open window without losing what was typed.
 5. **Components:** `<ui-props>`, slots, attribute fallthrough. Done when the
    team-directory sketch compiles.

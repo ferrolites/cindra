@@ -13,6 +13,8 @@ description = "Derive and attribute macros for Cindra state"
 proc-macro = true
 
 [dependencies]
+cindra-compiler = { workspace = true }
+cindra-ir = { workspace = true }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }

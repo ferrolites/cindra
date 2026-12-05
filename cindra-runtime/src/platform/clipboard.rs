@@ -1,7 +1,4 @@
-//! The operating system's clipboard, which winit does not offer.
-//!
-//! The view never sees it: the platform takes the selected text from the view to
-//! copy it, and hands pasted text to the view as an input.
+//! The system clipboard.
 
 /// The clipboard, opened the first time it is used and then kept. On Linux what
 /// an app copies is served by that app, so closing it early would lose it.

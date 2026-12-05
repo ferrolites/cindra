@@ -1,0 +1,8 @@
+<!-- The form of `testing::form`. -->
+<main class="flex flex-col items-start gap-2 p-4 bg-zinc-950">
+  <input id="name" class="w-64 px-2 py-1 h-8 rounded-md bg-gray-800" x-model="name">
+  <p id="echo" class="text-xl" x-text="name"></p>
+  <template x-for="(tag, i) in tags" :key="i">
+    <input id="tag" class="w-64 px-2 py-1 h-8 rounded-md bg-gray-800" x-model="tag">
+  </template>
+</main>

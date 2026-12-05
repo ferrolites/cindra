@@ -1,0 +1,17 @@
+<main class="flex flex-col gap-3 p-4 bg-zinc-950 text-white">
+  <h1 class="text-2xl">To do</h1>
+  <div class="flex gap-2">
+    <input id="draft" class="flex-1 px-2 py-1 h-8 rounded-md bg-zinc-800" x-model="draft">
+    <button class="px-3 py-1 h-8 rounded-md bg-blue-600 hover:bg-blue-500" @click="add()">Add</button>
+  </div>
+  <div class="overflow-y-auto flex flex-col gap-1 h-96">
+    <template x-for="todo in todos" :key="todo.id">
+      <div class="flex gap-2 px-2 py-1 h-8 rounded bg-zinc-900"
+           :class="{ 'bg-green-900': todo.done }"
+           @click="toggle_done(todo.id)">
+        <span class="flex-1" x-text="todo.title"></span>
+        <button class="px-2 rounded bg-zinc-700 hover:bg-red-600" @click="remove(todo.id)">x</button>
+      </div>
+    </template>
+  </div>
+</main>

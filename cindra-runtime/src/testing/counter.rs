@@ -1,11 +1,4 @@
-//! A tiny app and its compiled module, written by hand.
-//!
-//! This stands in as a example for what `#[derive(UiState)]` and the HTML compiler will
-//! produce, so the runtime can be run and tested before either exists. It is a
-//! counter with a button that adds one, a button that opens a panel, a label
-//! showing the count, and the panel itself.
-//!
-//! This will probably get removed in near future.
+//! A counter app and its module, written by hand.
 
 use cindra_ir::*;
 
