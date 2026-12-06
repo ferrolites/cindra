@@ -1,0 +1,203 @@
+//! A plain-text list of what the compiler accepts. It is the reference in the
+//! Cindra agent skill (`skills/cindra/`), so it is kept short.
+//!
+//! Elements, classes and colours come from the compiler's own tables. The rest is
+//! written here, and a test compiles its example.
+
+use crate::classes::{fixed_names, palette, spaced_prefixes};
+use crate::emit::ELEMENTS;
+
+/// A screen that uses every directive, which the tests compile.
+pub(crate) const EXAMPLE: &str = r#"<main class="flex flex-col gap-2 p-4 bg-zinc-950 text-white">
+  <input id="draft" class="w-64 h-8 px-2 rounded bg-zinc-800" x-model="draft">
+  <button class="px-3 h-8 rounded bg-blue-600 hover:bg-blue-500" @click="add()">Add</button>
+  <p x-show="open" x-text="draft"></p>
+  <div class="overflow-y-auto h-48 flex flex-col gap-1">
+    <template x-for="(todo, i) in todos" :key="todo.id">
+      <div class="flex gap-2 h-8 px-2 bg-zinc-900" :class="{ 'bg-blue-900': selected == todo.id }"
+           @click="select(todo.id)">
+        <span x-text="todo.title"></span>
+        <template x-if="selected == todo.id"><span>*</span></template>
+      </div>
+    </template>
+  </div>
+</main>
+"#;
+
+/// What the compiler accepts, as plain text.
+pub fn reference() -> String {
+    let mut text = String::new();
+    let mut section = |title: &str, body: &str| {
+        text.push_str(title);
+        text.push('\n');
+        text.push_str(body.trim_end());
+        text.push_str("\n\n");
+    };
+
+    section(
+        "CINDRA MARKUP REFERENCE",
+        "One file is one screen with a single root element. Write plain HTML with\n\
+         Alpine-style attributes. There is no JavaScript. Everything not listed is a\n\
+         compile error. Close every tag: `<div></div>`, never `<div />`.",
+    );
+
+    section(
+        "ELEMENTS",
+        &format!(
+            "{}\ninput (single line; type=\"text\" or none)\ntemplate (only with x-if or x-for)\n\
+             An element holds text or elements, not both. Put text in a <span>.",
+            ELEMENTS.join(" ")
+        ),
+    );
+
+    section(
+        "ATTRIBUTES",
+        "class, id\n\
+         x-text=\"expr\"       text of an empty element\n\
+         x-show=\"expr\"       keep the element, hide it while false\n\
+         x-model=\"field\"     on <input>: a text field (String), written as you type\n\
+         :class=\"{ 'classes': expr }\"   classes that apply while expr is true\n\
+         @click=\"action(args)\"   call a method of the app\n\
+         <template x-if=\"expr\">   mount its contents while expr is true\n\
+         <template x-for=\"item in list\" :key=\"item.id\">   one copy per item; :key is required\n\
+         <template x-for=\"(item, i) in list\" :key=\"i\">   i is the position, from 0\n\
+         Not supported: x-data, x-ref, x-init, x-effect, x-transition, modifiers such as\n\
+         .debounce or .stop, style=\"...\", other attributes.",
+    );
+
+    section(
+        "EXPRESSIONS",
+        "Fields of the app (`name`, `user.name`, `users[i]`), loop variables, numbers,\n\
+         'text', true, false, `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+` and\n\
+         parentheses.\n\
+         `==` and `!=` accept an Option; everything else needs the plain type. Conditions\n\
+         are bool. `+` adds numbers or joins text.\n\
+         Not supported: `a ? b : c`, `.length`, `-`, `*`, `/`, assignment, method calls,\n\
+         toggle(), set(). Put the logic in a method of the app.",
+    );
+
+    let (families, shades) = palette();
+    let spaced: Vec<String> = spaced_prefixes().map(|p| format!("{p}-N")).collect();
+    section(
+        "CLASSES",
+        &format!(
+            "{}\n\
+             {}   (N is a number of 4 pixel units, such as p-4 or w-64)\n\
+             bg-COLOR  text-COLOR   COLOR is white, black, or FAMILY-SHADE\n\
+             hover:bg-COLOR  active:bg-COLOR   (the element also needs a bg-* class)\n\
+             FAMILY: {}\n\
+             SHADE: {}\n\
+             A div stacks its children. Add `flex` to put them in a row.\n\
+             Not supported: borders, font weights, grid, positioning, shadows, other\n\
+             variants.",
+            fixed_names().collect::<Vec<_>>().join(" "),
+            spaced.join(" "),
+            families.collect::<Vec<_>>().join(" "),
+            shades.join(" "),
+        ),
+    );
+
+    section("EXAMPLE", EXAMPLE);
+    text.truncate(text.trim_end().len());
+    text.push('\n');
+    text
+}
+
+/// [`reference()`] as the Markdown file the skill ships. `skills/cindra/references/
+/// markup.md` must equal this; the `skill` example rewrites it.
+pub fn reference_file() -> String {
+    format!(
+        "# Cindra markup reference\n\n\
+         Generated from the compiler by `cargo run -p cindra-compiler --example skill`. \
+         Do not edit by hand.\n\n```text\n{}```\n",
+        reference()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use cindra_ir::{ActionDef, FieldDef, FieldTable, StructDef, StructIdx, Type};
+
+    use super::*;
+    use crate::classes::{fixed_names, palette, spaced_prefixes};
+    use crate::compile;
+
+    fn field(name: &str, ty: Type) -> FieldDef {
+        FieldDef {
+            name: name.into(),
+            ty,
+        }
+    }
+
+    /// An app for the example: `draft`, `open`, `selected`, a list of `todos`, and
+    /// the actions `add` and `select`.
+    fn table() -> FieldTable {
+        let number = Type::Int {
+            signed: false,
+            bits: 32,
+        };
+        FieldTable {
+            structs: vec![
+                StructDef {
+                    name: "App".into(),
+                    fields: vec![
+                        field("draft", Type::Str),
+                        field("open", Type::Bool),
+                        field("selected", Type::Option(Box::new(number.clone()))),
+                        field("todos", Type::List(Box::new(Type::Struct(StructIdx(1))))),
+                    ],
+                },
+                StructDef {
+                    name: "Todo".into(),
+                    fields: vec![field("id", number.clone()), field("title", Type::Str)],
+                },
+            ],
+            actions: vec![
+                ActionDef {
+                    name: "add".into(),
+                    params: vec![],
+                },
+                ActionDef {
+                    name: "select".into(),
+                    params: vec![number],
+                },
+            ],
+        }
+    }
+
+    fn accepts(class: &str) -> bool {
+        compile(&format!("<div class=\"{class}\"></div>"), &table()).is_ok()
+    }
+
+    #[test]
+    fn the_example_compiles() {
+        compile(EXAMPLE, &table()).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn every_class_it_lists_is_accepted() {
+        for name in fixed_names() {
+            assert!(accepts(name), "{name}");
+        }
+        for prefix in spaced_prefixes() {
+            assert!(accepts(&format!("{prefix}-4")), "{prefix}");
+        }
+        let (families, shades) = palette();
+        let families: Vec<_> = families.collect();
+        for family in &families {
+            for shade in shades {
+                assert!(accepts(&format!("bg-{family}-{shade}")), "{family}-{shade}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_names_each_element_and_family() {
+        let text = reference();
+        for element in ELEMENTS {
+            assert!(text.contains(element), "{element}");
+        }
+        assert!(text.contains("zinc") && text.contains("overflow-y-auto"));
+        assert!(text.ends_with("</main>\n"), "{text:?}");
+    }
+}

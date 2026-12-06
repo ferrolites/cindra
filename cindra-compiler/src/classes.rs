@@ -1,5 +1,8 @@
 //! Tailwind-style utility classes. One spacing unit is 4 pixels, and later classes
 //! win. Text colour and size are inherited, so `emit` handles them.
+//!
+//! The tables here are also what the agent skill's reference lists, so a class is added by
+//! adding a row.
 
 use cindra_ir::{Align, Color, Decl, Display, Distribute, FlexDirection, Length, Side, State};
 
@@ -20,6 +23,117 @@ pub(crate) struct Classes {
 }
 
 const SPACING: f32 = 4.0;
+
+/// What a fixed class does.
+enum Effect {
+    Decl(Decl),
+    Flex,
+    Direction(FlexDirection),
+    FontSize(f32),
+    Scrolls,
+}
+
+use Effect::{Decl as D, Direction, FontSize};
+
+/// Classes that stand alone.
+const FIXED: &[(&str, Effect)] = &[
+    ("flex", Effect::Flex),
+    ("hidden", D(Decl::Display(Display::None))),
+    ("flex-row", Direction(FlexDirection::Row)),
+    ("flex-col", Direction(FlexDirection::Column)),
+    ("flex-wrap", D(Decl::FlexWrap(true))),
+    ("flex-1", D(Decl::FlexGrow(1.0))),
+    ("grow", D(Decl::FlexGrow(1.0))),
+    ("shrink-0", D(Decl::FlexShrink(0.0))),
+    ("overflow-y-auto", Effect::Scrolls),
+    ("overflow-y-scroll", Effect::Scrolls),
+    ("items-start", D(Decl::AlignItems(Align::Start))),
+    ("items-center", D(Decl::AlignItems(Align::Center))),
+    ("items-end", D(Decl::AlignItems(Align::End))),
+    ("items-stretch", D(Decl::AlignItems(Align::Stretch))),
+    ("justify-start", D(Decl::JustifyContent(Distribute::Start))),
+    (
+        "justify-center",
+        D(Decl::JustifyContent(Distribute::Center)),
+    ),
+    ("justify-end", D(Decl::JustifyContent(Distribute::End))),
+    (
+        "justify-between",
+        D(Decl::JustifyContent(Distribute::SpaceBetween)),
+    ),
+    (
+        "justify-around",
+        D(Decl::JustifyContent(Distribute::SpaceAround)),
+    ),
+    (
+        "justify-evenly",
+        D(Decl::JustifyContent(Distribute::SpaceEvenly)),
+    ),
+    ("w-full", D(Decl::Width(Length::Percent(100.0)))),
+    ("h-full", D(Decl::Height(Length::Percent(100.0)))),
+    ("rounded", D(Decl::Radius(4.0))),
+    ("rounded-md", D(Decl::Radius(6.0))),
+    ("rounded-lg", D(Decl::Radius(8.0))),
+    ("rounded-xl", D(Decl::Radius(12.0))),
+    ("rounded-full", D(Decl::Radius(9999.0))),
+    ("text-xs", FontSize(12.0)),
+    ("text-sm", FontSize(14.0)),
+    ("text-base", FontSize(16.0)),
+    ("text-lg", FontSize(18.0)),
+    ("text-xl", FontSize(20.0)),
+    ("text-2xl", FontSize(24.0)),
+    ("text-3xl", FontSize(30.0)),
+];
+
+/// What a spaced class sets, such as `p-4`.
+#[derive(Clone, Copy)]
+enum Spaced {
+    Gap,
+    Width,
+    Height,
+    Padding(&'static [Side]),
+    Margin(&'static [Side]),
+}
+
+const ALL: &[Side] = &[Side::Top, Side::Right, Side::Bottom, Side::Left];
+const HORIZONTAL: &[Side] = &[Side::Left, Side::Right];
+const VERTICAL: &[Side] = &[Side::Top, Side::Bottom];
+
+/// Classes followed by a number of 4 pixel units.
+const SPACED: &[(&str, Spaced)] = &[
+    ("gap", Spaced::Gap),
+    ("w", Spaced::Width),
+    ("h", Spaced::Height),
+    ("p", Spaced::Padding(ALL)),
+    ("px", Spaced::Padding(HORIZONTAL)),
+    ("py", Spaced::Padding(VERTICAL)),
+    ("pt", Spaced::Padding(&[Side::Top])),
+    ("pr", Spaced::Padding(&[Side::Right])),
+    ("pb", Spaced::Padding(&[Side::Bottom])),
+    ("pl", Spaced::Padding(&[Side::Left])),
+    ("m", Spaced::Margin(ALL)),
+    ("mx", Spaced::Margin(HORIZONTAL)),
+    ("my", Spaced::Margin(VERTICAL)),
+    ("mt", Spaced::Margin(&[Side::Top])),
+    ("mr", Spaced::Margin(&[Side::Right])),
+    ("mb", Spaced::Margin(&[Side::Bottom])),
+    ("ml", Spaced::Margin(&[Side::Left])),
+];
+
+/// The names of the fixed classes.
+pub(crate) fn fixed_names() -> impl Iterator<Item = &'static str> {
+    FIXED.iter().map(|(name, _)| *name)
+}
+
+/// The prefixes of the spaced classes.
+pub(crate) fn spaced_prefixes() -> impl Iterator<Item = &'static str> {
+    SPACED.iter().map(|(prefix, _)| *prefix)
+}
+
+/// The colour families and shades, such as `zinc` and `800`.
+pub(crate) fn palette() -> (impl Iterator<Item = &'static str>, &'static [&'static str]) {
+    (PALETTE.iter().map(|(family, _)| *family), &SHADES)
+}
 
 /// Adds one class to `out`. The error says why it is not accepted.
 pub(crate) fn apply(class: &str, out: &mut Classes) -> Result<(), String> {
@@ -42,43 +156,17 @@ pub(crate) fn apply(class: &str, out: &mut Classes) -> Result<(), String> {
         return Ok(());
     }
 
-    let base = &mut out.base;
-    match class {
-        "flex" => out.flex = true,
-        "hidden" => base.push(Decl::Display(Display::None)),
-        "flex-row" => out.direction = Some(FlexDirection::Row),
-        "flex-col" => out.direction = Some(FlexDirection::Column),
-        "flex-wrap" => base.push(Decl::FlexWrap(true)),
-        "flex-1" | "grow" => base.push(Decl::FlexGrow(1.0)),
-        "shrink-0" => base.push(Decl::FlexShrink(0.0)),
-        "overflow-y-auto" | "overflow-y-scroll" => out.scrolls = true,
-        "items-start" => base.push(Decl::AlignItems(Align::Start)),
-        "items-center" => base.push(Decl::AlignItems(Align::Center)),
-        "items-end" => base.push(Decl::AlignItems(Align::End)),
-        "items-stretch" => base.push(Decl::AlignItems(Align::Stretch)),
-        "justify-start" => base.push(Decl::JustifyContent(Distribute::Start)),
-        "justify-center" => base.push(Decl::JustifyContent(Distribute::Center)),
-        "justify-end" => base.push(Decl::JustifyContent(Distribute::End)),
-        "justify-between" => base.push(Decl::JustifyContent(Distribute::SpaceBetween)),
-        "justify-around" => base.push(Decl::JustifyContent(Distribute::SpaceAround)),
-        "justify-evenly" => base.push(Decl::JustifyContent(Distribute::SpaceEvenly)),
-        "w-full" => base.push(Decl::Width(Length::Percent(100.0))),
-        "h-full" => base.push(Decl::Height(Length::Percent(100.0))),
-        "rounded" => base.push(Decl::Radius(4.0)),
-        "rounded-md" => base.push(Decl::Radius(6.0)),
-        "rounded-lg" => base.push(Decl::Radius(8.0)),
-        "rounded-xl" => base.push(Decl::Radius(12.0)),
-        "rounded-full" => base.push(Decl::Radius(9999.0)),
-        "text-xs" => out.font_size = Some(12.0),
-        "text-sm" => out.font_size = Some(14.0),
-        "text-base" => out.font_size = Some(16.0),
-        "text-lg" => out.font_size = Some(18.0),
-        "text-xl" => out.font_size = Some(20.0),
-        "text-2xl" => out.font_size = Some(24.0),
-        "text-3xl" => out.font_size = Some(30.0),
-        _ => return apply_valued(class, out),
+    if let Some((_, effect)) = FIXED.iter().find(|(name, _)| *name == class) {
+        match effect {
+            Effect::Decl(decl) => out.base.push(*decl),
+            Effect::Flex => out.flex = true,
+            Effect::Direction(direction) => out.direction = Some(*direction),
+            Effect::FontSize(px) => out.font_size = Some(*px),
+            Effect::Scrolls => out.scrolls = true,
+        }
+        return Ok(());
     }
-    Ok(())
+    apply_valued(class, out)
 }
 
 /// Classes that end in a number or a colour.
@@ -101,6 +189,10 @@ fn apply_valued(class: &str, out: &mut Classes) -> Result<(), String> {
             .push(Decl::Background(color(value).ok_or_else(unknown)?)),
         "text" => out.text_color = Some(color(value).ok_or_else(unknown)?),
         _ => {
+            let (_, spaced) = SPACED
+                .iter()
+                .find(|(prefix, _)| *prefix == name)
+                .ok_or_else(unknown)?;
             // Digits and a point only: `parse` would also take `inf` and `1e30`.
             let units: f32 = value
                 .bytes()
@@ -109,29 +201,16 @@ fn apply_valued(class: &str, out: &mut Classes) -> Result<(), String> {
                 .flatten()
                 .ok_or_else(unknown)?;
             let px = units * SPACING;
-            let sides: &[Side] = match name.get(1..).unwrap_or("") {
-                "" => &[Side::Top, Side::Right, Side::Bottom, Side::Left],
-                "x" => &[Side::Left, Side::Right],
-                "y" => &[Side::Top, Side::Bottom],
-                "t" => &[Side::Top],
-                "r" => &[Side::Right],
-                "b" => &[Side::Bottom],
-                "l" => &[Side::Left],
-                _ => &[],
-            };
-            match name {
-                "gap" => out.base.push(Decl::Gap(px)),
-                "w" => out.base.push(Decl::Width(Length::Px(px))),
-                "h" => out.base.push(Decl::Height(Length::Px(px))),
-                "p" | "px" | "py" | "pt" | "pr" | "pb" | "pl" => {
-                    out.base
-                        .extend(sides.iter().map(|&side| Decl::Padding(side, px)));
-                }
-                "m" | "mx" | "my" | "mt" | "mr" | "mb" | "ml" => {
-                    out.base
-                        .extend(sides.iter().map(|&side| Decl::Margin(side, Length::Px(px))));
-                }
-                _ => return Err(unknown()),
+            match *spaced {
+                Spaced::Gap => out.base.push(Decl::Gap(px)),
+                Spaced::Width => out.base.push(Decl::Width(Length::Px(px))),
+                Spaced::Height => out.base.push(Decl::Height(Length::Px(px))),
+                Spaced::Padding(sides) => out
+                    .base
+                    .extend(sides.iter().map(|&side| Decl::Padding(side, px))),
+                Spaced::Margin(sides) => out
+                    .base
+                    .extend(sides.iter().map(|&side| Decl::Margin(side, Length::Px(px)))),
             }
         }
     }

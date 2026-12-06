@@ -16,7 +16,7 @@ use crate::markup::Element;
 
 /// Elements the subset knows. They differ only in what a screen reader will
 /// eventually be told, except for `input`.
-const ELEMENTS: [&str; 18] = [
+pub(crate) const ELEMENTS: [&str; 18] = [
     "main", "div", "section", "article", "header", "footer", "nav", "aside", "h1", "h2", "h3",
     "h4", "p", "span", "button", "label", "ul", "li",
 ];

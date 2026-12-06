@@ -14,8 +14,9 @@ use syn::{
     parse_macro_input,
 };
 
-/// The screen in an HTML file, compiled while the app is built: `ui!("todo.html")`.
-/// The path is taken from the folder of the calling file. See `cindra::window`.
+/// The screen in an HTML file, compiled while the app is built:
+/// `ui!("ui/index.html")`. The path is relative to the folder with `Cargo.toml`.
+/// See `cindra::window`.
 #[proc_macro]
 pub fn ui(input: TokenStream) -> TokenStream {
     let markup = parse_macro_input!(input as syn::LitStr);

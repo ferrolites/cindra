@@ -50,11 +50,15 @@ released yet; until 1.0, any release may break the API.
 - `#[derive(UiState)]` and `#[ui_actions]`, `Tracked<T>`, and
   `table_from_source` in the compiler, which reads an app's field table from its
   Rust source. `cargo run -p cindra --example todo` is an app written this way.
-- `cindra::window(title).run(app, ui!("screen.html"))`. `ui!` compiles the screen
+- `cindra::window(title).run(app, ui!("ui/index.html"))`. `ui!` compiles the screen
   while the app is built and puts it in the binary. Debug builds are in dev mode:
   each save of the file is swapped into the open window, keeping app data, focus,
   carets, undo history and scroll positions. `.dev_mode(false)` turns that off,
   and release builds do not contain it.
+- `cindra check` compiles a screen and prints its errors.
+- An agent skill in `skills/cindra/`, with a markup reference generated from the
+  compiler (`cargo run -p cindra-compiler --example skill`). A test fails when it
+  is out of date.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 

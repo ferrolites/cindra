@@ -23,7 +23,7 @@ No dates. Order can change as we learn things. Design details are in the
 
 1. Accessibility
 2. Components and computed methods (see [the plan](COMPILER_PLAN.md))
-3. The `cindra` CLI
+3. The rest of the `cindra` CLI: `new` and `ship`
 
 ## Phase 1 gate
 

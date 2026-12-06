@@ -7,6 +7,7 @@
 //! | `expr` | Parses and type-checks expressions |
 //! | `emit` | Element tree into IR |
 //! | `source` | Reads the field table from Rust source |
+//! | `reference` | Lists what the compiler accepts |
 //! | `error` | Errors with line and column |
 //!
 //! Anything outside the subset is an error. Components, computed methods and CSS
@@ -17,12 +18,14 @@ mod emit;
 mod error;
 mod expr;
 mod markup;
+mod reference;
 mod source;
 
 use cindra_ir::{FieldTable, IrModule};
 
 pub use error::CompileError;
-pub use source::table_from_source;
+pub use reference::{reference, reference_file};
+pub use source::{table_from_project, table_from_source};
 
 /// Compiles one file of markup for an app described by `table`.
 pub fn compile(source: &str, table: &FieldTable) -> Result<IrModule, CompileError> {

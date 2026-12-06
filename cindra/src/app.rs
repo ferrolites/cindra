@@ -1,7 +1,7 @@
 //! Opens a window on an app.
 //!
 //! ```text
-//! cindra::window("To-do").size(420, 520).run(App::default(), ui!("todo.html"))
+//! cindra::window("To-do").size(420, 520).run(App::default(), ui!("ui/index.html"))
 //! ```
 //!
 //! Debug builds are in dev mode and reload the markup file on save. Release builds

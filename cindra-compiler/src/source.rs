@@ -4,6 +4,8 @@
 //! aliases and macro-made types are not understood.
 
 use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use cindra_ir::{ActionDef, FieldDef, FieldTable, StructDef, StructIdx, Type};
 use syn::{
@@ -236,6 +238,56 @@ impl Builder<'_> {
             ("Tracked", Some(inner)) => self.ty(inner),
             (name, None) => self.structure(name),
             (name, Some(_)) => Err(format!("`{name}<..>` is not a type markup knows")),
+        }
+    }
+}
+
+/// The app's field table and the files it came from: the one file `caller` if that
+/// holds the whole app, otherwise `caller` and every `.rs` file under
+/// `source_folder`.
+pub fn table_from_project(
+    caller: Option<&Path>,
+    source_folder: &Path,
+) -> Result<(FieldTable, Vec<PathBuf>), String> {
+    // An app in one file, as examples are, is not mixed up with the crate's own.
+    if let Some(file) = caller
+        && let Ok(text) = fs::read_to_string(file)
+        && let Ok(table) = table_from_source(&[&text])
+    {
+        return Ok((table, vec![file.to_path_buf()]));
+    }
+
+    let mut files = Vec::new();
+    rust_files(source_folder, &mut files);
+    if let Some(file) = caller
+        && !files.iter().any(|found| found == file)
+    {
+        files.push(file.to_path_buf());
+    }
+    files.sort();
+
+    let texts = files
+        .iter()
+        .map(|file| {
+            fs::read_to_string(file)
+                .map_err(|error| format!("cannot read {}: {error}", file.display()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let table = table_from_source(&texts)?;
+    Ok((table, files))
+}
+
+fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            found.push(path);
         }
     }
 }

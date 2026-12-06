@@ -1,0 +1,65 @@
+# Cindra markup reference
+
+Generated from the compiler by `cargo run -p cindra-compiler --example skill`. Do not edit by hand.
+
+```text
+CINDRA MARKUP REFERENCE
+One file is one screen with a single root element. Write plain HTML with
+Alpine-style attributes. There is no JavaScript. Everything not listed is a
+compile error. Close every tag: `<div></div>`, never `<div />`.
+
+ELEMENTS
+main div section article header footer nav aside h1 h2 h3 h4 p span button label ul li
+input (single line; type="text" or none)
+template (only with x-if or x-for)
+An element holds text or elements, not both. Put text in a <span>.
+
+ATTRIBUTES
+class, id
+x-text="expr"       text of an empty element
+x-show="expr"       keep the element, hide it while false
+x-model="field"     on <input>: a text field (String), written as you type
+:class="{ 'classes': expr }"   classes that apply while expr is true
+@click="action(args)"   call a method of the app
+<template x-if="expr">   mount its contents while expr is true
+<template x-for="item in list" :key="item.id">   one copy per item; :key is required
+<template x-for="(item, i) in list" :key="i">   i is the position, from 0
+Not supported: x-data, x-ref, x-init, x-effect, x-transition, modifiers such as
+.debounce or .stop, style="...", other attributes.
+
+EXPRESSIONS
+Fields of the app (`name`, `user.name`, `users[i]`), loop variables, numbers,
+'text', true, false, `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+` and
+parentheses.
+`==` and `!=` accept an Option; everything else needs the plain type. Conditions
+are bool. `+` adds numbers or joins text.
+Not supported: `a ? b : c`, `.length`, `-`, `*`, `/`, assignment, method calls,
+toggle(), set(). Put the logic in a method of the app.
+
+CLASSES
+flex hidden flex-row flex-col flex-wrap flex-1 grow shrink-0 overflow-y-auto overflow-y-scroll items-start items-center items-end items-stretch justify-start justify-center justify-end justify-between justify-around justify-evenly w-full h-full rounded rounded-md rounded-lg rounded-xl rounded-full text-xs text-sm text-base text-lg text-xl text-2xl text-3xl
+gap-N w-N h-N p-N px-N py-N pt-N pr-N pb-N pl-N m-N mx-N my-N mt-N mr-N mb-N ml-N   (N is a number of 4 pixel units, such as p-4 or w-64)
+bg-COLOR  text-COLOR   COLOR is white, black, or FAMILY-SHADE
+hover:bg-COLOR  active:bg-COLOR   (the element also needs a bg-* class)
+FAMILY: slate gray zinc red green blue
+SHADE: 50 100 200 300 400 500 600 700 800 900 950
+A div stacks its children. Add `flex` to put them in a row.
+Not supported: borders, font weights, grid, positioning, shadows, other
+variants.
+
+EXAMPLE
+<main class="flex flex-col gap-2 p-4 bg-zinc-950 text-white">
+  <input id="draft" class="w-64 h-8 px-2 rounded bg-zinc-800" x-model="draft">
+  <button class="px-3 h-8 rounded bg-blue-600 hover:bg-blue-500" @click="add()">Add</button>
+  <p x-show="open" x-text="draft"></p>
+  <div class="overflow-y-auto h-48 flex flex-col gap-1">
+    <template x-for="(todo, i) in todos" :key="todo.id">
+      <div class="flex gap-2 h-8 px-2 bg-zinc-900" :class="{ 'bg-blue-900': selected == todo.id }"
+           @click="select(todo.id)">
+        <span x-text="todo.title"></span>
+        <template x-if="selected == todo.id"><span>*</span></template>
+      </div>
+    </template>
+  </div>
+</main>
+```

@@ -56,5 +56,5 @@ impl App {
 fn main() -> cindra::Result {
     cindra::window("Cindra: to-do")
         .size(420, 520)
-        .run(App::default(), ui!("todo.html"))
+        .run(App::default(), ui!("examples/todo/todo.html"))
 }

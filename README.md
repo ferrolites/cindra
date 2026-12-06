@@ -38,7 +38,7 @@ So Cindra takes the parts of the web that are nice to write and leaves the rest.
 
 ## What it looks like
 
-`todo.html`:
+`ui/index.html`:
 
 ```html
 <main class="flex flex-col gap-3 p-4 bg-zinc-950 text-white">
@@ -51,7 +51,7 @@ So Cindra takes the parts of the web that are nice to write and leaves the rest.
 </main>
 ```
 
-`main.rs`:
+`src/main.rs`:
 
 ```rust
 use cindra::prelude::*;
@@ -70,7 +70,7 @@ impl App {
 }
 
 fn main() -> cindra::Result {
-    cindra::window("To-do").run(App::default(), ui!("todo.html"))
+    cindra::window("To-do").run(App::default(), ui!("ui/index.html"))
 }
 ```
 
@@ -90,6 +90,17 @@ Measured on Windows 11, release builds, private working set: the boxes-only demo
 uses about 10 MB at 1080p, and a counter with text about 10.7 MB. The target for
 a bare app is 25 MB or less at idle. Accessibility is not in these numbers.
 
+## With an AI agent
+
+The repository has a skill that teaches coding agents Cindra's markup and state rules.
+With an agent that supports skills:
+
+```sh
+npx skills add BersisSe/cindra
+```
+
+The `cindra` command has nothing to do with it, and works the same without.
+
 ## Where it's going
 
 | Status | Milestone |
@@ -100,7 +111,7 @@ a bare app is 25 MB or less at idle. Accessibility is not in these numbers.
 | ✅ | HTML compiler, state macros and hot reload |
 | ⬜ | Accessibility |
 | ⬜ | Components, grid and more of CSS |
-| ⬜ | The `cindra` CLI |
+| 🟨 | The `cindra` CLI: `check` works, `new` and `ship` do not |
 
 See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
 the [technical spec](TechSpecs.md) and the

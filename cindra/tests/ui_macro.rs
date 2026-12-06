@@ -17,7 +17,7 @@ impl App {
 
 #[test]
 fn the_embedded_module_runs_the_app() {
-    let screen = ui!("screens/greeting.html");
+    let screen = ui!("tests/screens/greeting.html");
     let module = screen.module().expect("decodes");
     let app = App {
         greeting: "hello".into(),

@@ -17,3 +17,4 @@ doc = false
 [dependencies]
 cindra-compiler = { workspace = true }
 cindra-ir = { workspace = true }
+clap = { version = "4.6.10", features = ["derive"] }
