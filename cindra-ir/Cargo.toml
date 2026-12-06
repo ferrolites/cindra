@@ -8,6 +8,7 @@ license.workspace = true
 homepage.workspace = true
 repository.workspace = true
 description = "Shared flat IR for Cindra"
+readme = "../README.md"
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

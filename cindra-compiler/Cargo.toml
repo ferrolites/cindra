@@ -8,6 +8,9 @@ license.workspace = true
 homepage.workspace = true
 repository.workspace = true
 description = "HTML/CSS subset compiler for Cindra (dev and build only)"
+readme = "../README.md"
+# The skill it checks is in the repository, not in the package.
+exclude = ["tests/skill.rs"]
 
 [dependencies]
 cindra-ir = { workspace = true }

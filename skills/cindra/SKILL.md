@@ -79,7 +79,7 @@ cindra check --src crates/app/src   # when the state is somewhere else
 If the command is not found, install it once:
 
 ```sh
-cargo install --git https://github.com/BersisSe/cindra cindra-cli
+cargo install --git https://github.com/ferrolites/cindra cindra-cli
 ```
 
 1. Write or change the struct and the HTML.

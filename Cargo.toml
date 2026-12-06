@@ -16,13 +16,13 @@ rust-version = "1.89"
 authors = ["BersisSe"]
 license = "MPL-2.0"
 homepage = "https://cindra.ferrolite.org"
-repository = "https://github.com/BersisSe/cindra"
+repository = "https://github.com/ferrolites/cindra"
 
 [workspace.dependencies]
-cindra-compiler = { path = "./cindra-compiler" }
-cindra-ir = { path = "./cindra-ir" }
-cindra-macros = { path = "./cindra-macros" }
-cindra-runtime = { path = "./cindra-runtime" }
+cindra-compiler = { path = "./cindra-compiler", version = "0.1.0" }
+cindra-ir = { path = "./cindra-ir", version = "0.1.0" }
+cindra-macros = { path = "./cindra-macros", version = "0.1.0" }
+cindra-runtime = { path = "./cindra-runtime", version = "0.1.0" }
 [profile.dev.package."*"]
 opt-level = 2
 

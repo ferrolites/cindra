@@ -79,7 +79,7 @@ fn main() -> cindra::Result {
 Cindra is not on crates.io yet.
 
 ```sh
-git clone https://github.com/BersisSe/cindra
+git clone https://github.com/ferrolites/cindra
 cd cindra
 cargo run -p cindra --example todo
 ```
@@ -96,7 +96,7 @@ The repository has a skill that teaches coding agents Cindra's markup and state 
 With an agent that supports skills:
 
 ```sh
-npx skills add BersisSe/cindra
+npx skills add ferrolites/cindra
 ```
 
 The `cindra` command has nothing to do with it, and works the same without.
