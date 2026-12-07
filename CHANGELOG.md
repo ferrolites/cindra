@@ -21,6 +21,11 @@ any release may break the API.
 - Display scaling, with `View::set_scale` and `Headless::set_scale`.
 - The agent skill covers starting a project and has a starter theme.
 
+### Fixed
+
+- `flex-1` gives equal shares, as in Tailwind, whatever each item holds.
+- Symbols such as `⌫` use the system's symbol font.
+
 ### Changed
 
 - Window and layout sizes are logical pixels, so a screen looks the same size on a

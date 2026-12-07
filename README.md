@@ -15,8 +15,8 @@ No webview, no JavaScript, and no GPU context just to draw some buttons.
 </div>
 
 > [!WARNING]
-> **Cindra is very young.** You can build a small app with it today, but there is
-> no accessibility support yet and any release may break the API.
+> Cindra is young. There is no accessibility support yet, and any release may break
+> the API.
 
 ## Why
 
@@ -76,7 +76,13 @@ fn main() -> cindra::Result {
 
 ## Try it
 
-Cindra is not on crates.io yet.
+```sh
+cargo add cindra --git https://github.com/ferrolites/cindra
+```
+
+The version on crates.io (0.1.0) is older and has no style sheets.
+
+Or run the example, then edit `cindra/examples/todo/todo.html` and save:
 
 ```sh
 git clone https://github.com/ferrolites/cindra
@@ -84,42 +90,16 @@ cd cindra
 cargo run -p cindra --example todo
 ```
 
-Edit `cindra/examples/todo/todo.html` while the window is open and save.
-
-Measured on Windows 11, release builds, private working set: the boxes-only demo
-uses about 10 MB at 1080p, and a counter with text about 10.7 MB. The target for
-a bare app is 25 MB or less at idle. Accessibility is not in these numbers.
-
 ## With an AI agent
-If you want to use AI to build to apps, We got a skill for you!
+
+If you want to use AI to build apps, we got a skill for you!
+
 ```sh
 npx skills add ferrolites/cindra
 ```
 
-## Where it's going
-
-| Status | Milestone |
-| :----: | --------- |
-| ✅ | Window, CPU rendering and dirty-region repaint |
-| ✅ | Flexbox layout, scrolling and virtualized lists |
-| ✅ | Text and input editing, clipboard and IME |
-| ✅ | HTML compiler, state macros and hot reload |
-| ⬜ | Accessibility |
-| ⬜ | Components, grid and more of CSS |
-| 🟨 | The `cindra` CLI: `check` works, `new` and `ship` do not |
-
-See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
 ## License
 
-[MPL-2.0](LICENSE). You can build closed-source apps with Cindra, but if you
-distribute changes to Cindra's own files, share them.
-
-The command-line tool in `cindra-cli` is [GPL-3.0-only](cindra-cli/LICENSE).
-
-The Cindra logo is not covered by these licenses. It is
-[CC BY-ND 4.0](assets/logo/LICENSE.md): use it with credit, but don't alter it.
+[MPL-2.0](LICENSE), so your app can be closed source. The CLI is
+[GPL-3.0-only](cindra-cli/LICENSE). The logo is
+[CC BY-ND 4.0](assets/logo/LICENSE.md).

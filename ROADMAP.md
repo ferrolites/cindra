@@ -1,35 +1,25 @@
 # Roadmap
 
-No dates. Order can change as we learn things. Design details are in the
-[technical spec](TechSpecs.md) and [architecture notes](TechArchitecture.md).
+No dates, and the order can change.
 
-## Done
+## 0.2.0
 
-- Window, CPU rendering and dirty-region repaint
-- Flexbox layout, hover and click
-- Generational node IDs
-
-## Now: run a UI from the IR
-
-- IR types, validation and schema hash
-- Expression evaluator and reactive bindings, from a hand-built module
-- `x-show`, class bindings and click events
-- `x-if`, and `x-for` with keyed rows
-- Scroll containers with a virtualized list (rows of one height)
-- Single-line text inputs with `x-model`: keyboard editing, drag selection, IME, the clipboard, undo and a right-click menu
-- State macros, the HTML compiler and hot reload
+- [x] Style sheets and CSS variables
+- [x] Borders and font weights
+- [x] Display scaling
+- [ ] Checkbox
 
 ## Next
 
-1. Accessibility
-2. Components and computed methods (see [the plan](COMPILER_PLAN.md))
-3. The rest of the `cindra` CLI: `new` and `ship`
-
-## Phase 1 gate
-
-Before packaging or advanced styling, one working slice has to meet the targets
-in [section 10 of the spec](TechSpecs.md).
+- Components and computed methods
+- Themes that change while the app runs
+- Updating the screen from background work
+- Accessibility
+- `cindra new` and `cindra ship`
 
 ## Later
 
-DevTools, async tasks, images and SVG.
+Grid, images and SVG, DevTools.
+
+Performance targets are in [section 10 of the spec](TechSpecs.md). Most are not
+measured yet.

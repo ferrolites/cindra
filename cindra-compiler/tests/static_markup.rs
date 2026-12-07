@@ -6,7 +6,7 @@ use cindra_ir::{
     NodeKind, Side,
 };
 use cindra_runtime::state::{StateError, StateStep, UiState, Value};
-use cindra_runtime::testing::Headless;
+use cindra_runtime::testing::{Headless, form};
 
 struct NoState;
 
@@ -151,7 +151,10 @@ fn an_error_says_where_and_why() {
 #[test]
 fn what_is_outside_the_subset_is_refused() {
     let cases = [
-        ("<div class=\"border-t\"></div>", "unsupported class `border-t`"),
+        (
+            "<div class=\"border-t\"></div>",
+            "unsupported class `border-t`",
+        ),
         ("<div class=\"floaty\"></div>", "unsupported class `floaty`"),
         ("<div class=\"w-inf\"></div>", "unsupported class"),
         ("<div class=\"p-1e9\"></div>", "unsupported class"),
@@ -193,4 +196,16 @@ fn half_written_files_are_errors_and_never_panics() {
         let _ = compile(&whole[..end], &NoState::table());
     }
     let _ = compile(&"<div>".repeat(100_000), &NoState::table());
+}
+
+#[test]
+fn flex_1_shares_width_equally_whatever_is_inside() {
+    let html = r#"<div class="flex">
+        <div id="a" class="flex-1"><span>Delete everything</span></div>
+        <div id="b" class="flex-1"><span>.</span></div>
+    </div>"#;
+    let module = compile(html, &form::Form::table()).unwrap();
+    let ui = Headless::new(module, form::Form::default()).unwrap();
+    let width = |id| ui.node(id).unwrap().abs_rect.width();
+    assert_eq!(width("a"), width("b"));
 }

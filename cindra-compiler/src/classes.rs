@@ -30,6 +30,8 @@ const SPACING: f32 = 4.0;
 enum Effect {
     Decl(Decl),
     Flex,
+    /// `flex-1`: an equal share, whatever the content's own width.
+    Share,
     Direction(FlexDirection),
     FontSize(f32),
     Weight(u16),
@@ -45,7 +47,7 @@ const FIXED: &[(&str, Effect)] = &[
     ("flex-row", Direction(FlexDirection::Row)),
     ("flex-col", Direction(FlexDirection::Column)),
     ("flex-wrap", D(Decl::FlexWrap(true))),
-    ("flex-1", D(Decl::FlexGrow(1.0))),
+    ("flex-1", Effect::Share),
     ("grow", D(Decl::FlexGrow(1.0))),
     ("shrink-0", D(Decl::FlexShrink(0.0))),
     ("overflow-y-auto", Effect::Scrolls),
@@ -177,6 +179,11 @@ pub(crate) fn apply(class: &str, out: &mut Classes, sheet: &Sheet) -> Result<(),
         match effect {
             Effect::Decl(decl) => out.base.push(*decl),
             Effect::Flex => out.flex = true,
+            Effect::Share => out.base.extend([
+                Decl::FlexGrow(1.0),
+                Decl::FlexShrink(1.0),
+                Decl::FlexBasis(Length::Px(0.0)),
+            ]),
             Effect::Direction(direction) => out.direction = Some(*direction),
             Effect::FontSize(px) => out.font_size = Some(*px),
             Effect::Weight(weight) => out.font_weight = Some(*weight),

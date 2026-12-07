@@ -135,7 +135,8 @@ cindra check ui/index.html ui/settings.html
 cindra check --src crates/app/src   # when the state is somewhere else
 ```
 
-If the command is not found, install it once:
+If the command is not found, install it. If it rejects something the reference
+allows, it is older than the app's `cindra`; install it again with `--force`:
 
 ```sh
 cargo install --git https://github.com/ferrolites/cindra cindra-cli
@@ -160,6 +161,13 @@ that uses it, and `cindra check` finds them all.
   Compare instead: `selected == user.id` works on an `Option`.
 - `hover:bg-*` only works on an element that also has a `bg-*` class, and only
   on elements that have `@click` or are inputs.
+- In `:class`, text colour, size and weight go on the element that holds the text,
+  not on a parent such as the button around it.
+- `:class` entries apply in the order written. Put a highlight after a theme class,
+  or the theme's background covers it.
+- Variables cannot change while the app runs. A second theme needs its own classes,
+  switched with `:class`, so offer one only when asked.
+- Use `flex-1` for keys or columns of equal width; `grow` keeps their own widths.
 - A `div` stacks its children. Add `flex` to put them in a row.
 - Give elements an `id` if their state (focus, scroll) should survive a reload.
 

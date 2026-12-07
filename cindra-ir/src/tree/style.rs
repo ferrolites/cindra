@@ -55,6 +55,8 @@ pub enum Decl {
     /// Font size in pixels. It changes how big text is, so unlike the paint
     /// declarations it can move things.
     FontSize(f32),
+    /// The size an item starts from before it grows or shrinks.
+    FlexBasis(Length),
 }
 
 impl Decl {

@@ -104,6 +104,7 @@ fn apply(decl: &Decl, style: &mut taffy::Style, paint: &mut Paint) {
         Decl::FlexWrap(false) => style.flex_wrap = taffy::FlexWrap::NoWrap,
         Decl::FlexGrow(n) => style.flex_grow = n,
         Decl::FlexShrink(n) => style.flex_shrink = n,
+        Decl::FlexBasis(l) => style.flex_basis = dimension(l),
         Decl::Width(l) => style.size.width = dimension(l),
         Decl::Height(l) => style.size.height = dimension(l),
         Decl::MinWidth(l) => style.min_size.width = length_or_auto(l),

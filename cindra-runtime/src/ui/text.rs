@@ -14,8 +14,10 @@ use super::history::{History, Run, Snapshot};
 
 /// What a node's text looks like when nothing says otherwise.
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
-/// Looked up in this order, as in CSS.
-pub const DEFAULT_FAMILIES: &str = "Arial, Helvetica, sans-serif";
+/// Looked up in this order, as in CSS. The symbol fonts of each system come last,
+/// for characters such as arrows and key caps that the others lack.
+pub const DEFAULT_FAMILIES: &str =
+    "Arial, Helvetica, sans-serif, Segoe UI Symbol, Apple Symbols, Noto Sans Symbols2";
 /// White, since boxes with no background paint black.
 pub const DEFAULT_TEXT_COLOR: Rgb = [255, 255, 255];
 
