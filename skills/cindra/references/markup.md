@@ -47,6 +47,21 @@ A div stacks its children. Add `flex` to put them in a row.
 Not supported: borders, font weights, grid, positioning, shadows, other
 variants.
 
+STYLE SHEETS
+Name a look you use more than once. Put <link rel="stylesheet" href="style.css">
+before the root element; the path is relative to the HTML file. A rule is one class:
+.btn { @apply px-4 h-10 rounded bg-blue-600; padding: 8px 16px; }
+.btn:hover { @apply bg-blue-500; }
+@apply lists utility classes. Properties: width height min-width min-height
+max-width max-height padding margin (and -top -right -bottom -left) gap background
+color font-size border-radius display (flex, block, none) flex-direction flex-wrap
+flex-grow flex-shrink align-items justify-content overflow-y. Lengths are px, rem, %
+or auto; colours are #rgb or #rrggbb. Only the background can change on :hover and
+:active. Classes on an element apply in the order written, so the last one wins.
+A class name must not be a built-in class.
+Not supported: other selectors, @media, @import, var(), !important, <style>,
+style="...".
+
 EXAMPLE
 <main class="flex flex-col gap-2 p-4 bg-zinc-950 text-white">
   <input id="draft" class="w-64 h-8 px-2 rounded bg-zinc-800" x-model="draft">

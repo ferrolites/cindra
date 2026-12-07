@@ -1,0 +1,7 @@
+/* Names for looks the screen repeats. */
+.row { @apply flex gap-2 px-2 py-1 h-8 rounded bg-zinc-900; }
+.field { @apply px-2 py-1 h-8 rounded-md bg-zinc-800; }
+.button { @apply px-3 py-1 h-8 rounded-md bg-blue-600; }
+.button:hover { @apply bg-blue-500; }
+.remove { @apply px-2 rounded bg-zinc-700; }
+.remove:hover { @apply bg-red-600; }

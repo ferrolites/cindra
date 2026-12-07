@@ -97,6 +97,23 @@ pub fn reference() -> String {
         ),
     );
 
+    section(
+        "STYLE SHEETS",
+        "Name a look you use more than once. Put <link rel=\"stylesheet\" href=\"style.css\">\n\
+         before the root element; the path is relative to the HTML file. A rule is one class:\n\
+         .btn { @apply px-4 h-10 rounded bg-blue-600; padding: 8px 16px; }\n\
+         .btn:hover { @apply bg-blue-500; }\n\
+         @apply lists utility classes. Properties: width height min-width min-height\n\
+         max-width max-height padding margin (and -top -right -bottom -left) gap background\n\
+         color font-size border-radius display (flex, block, none) flex-direction flex-wrap\n\
+         flex-grow flex-shrink align-items justify-content overflow-y. Lengths are px, rem, %\n\
+         or auto; colours are #rgb or #rrggbb. Only the background can change on :hover and\n\
+         :active. Classes on an element apply in the order written, so the last one wins.\n\
+         A class name must not be a built-in class.\n\
+         Not supported: other selectors, @media, @import, var(), !important, <style>,\n\
+         style=\"...\".",
+    );
+
     section("EXAMPLE", EXAMPLE);
     text.truncate(text.trim_end().len());
     text.push('\n');

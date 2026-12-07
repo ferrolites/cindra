@@ -11,6 +11,7 @@ use cindra_ir::{
 
 use crate::CompileError;
 use crate::classes::{self, Classes};
+use crate::css::Sheet;
 use crate::expr::{Local, Parser, describe};
 use crate::markup::Element;
 
@@ -36,6 +37,7 @@ const MAX_LOCALS: usize = 64;
 
 struct Emitter<'a> {
     source: &'a str,
+    sheet: &'a Sheet,
     table: &'a FieldTable,
     /// The loop variables in force where the walk is now.
     locals: Vec<Local>,
@@ -47,8 +49,10 @@ pub(crate) fn emit(
     source: &str,
     root: &Element,
     table: &FieldTable,
+    sheet: &Sheet,
 ) -> Result<IrModule, CompileError> {
     let mut emitter = Emitter {
+        sheet,
         source,
         table,
         locals: Vec::new(),
@@ -93,7 +97,8 @@ impl Emitter<'_> {
 
         let mut classes = Classes::default();
         for class in element.attribute("class").unwrap_or("").split_whitespace() {
-            classes::apply(class, &mut classes).map_err(|why| self.error(element, why))?;
+            classes::apply(class, &mut classes, self.sheet)
+                .map_err(|why| self.error(element, why))?;
         }
         inherited.text_color = classes.text_color.or(inherited.text_color);
         inherited.font_size = classes.font_size.or(inherited.font_size);
@@ -256,7 +261,7 @@ impl Emitter<'_> {
     fn patch(&mut self, list: &str, shows_text: bool) -> Result<StyleIdx, String> {
         let mut classes = Classes::default();
         for class in list.split_whitespace() {
-            classes::apply(class, &mut classes)?;
+            classes::apply(class, &mut classes, self.sheet)?;
         }
         if classes.scrolls {
             return Err("scrolling cannot be switched on and off".into());

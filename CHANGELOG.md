@@ -59,6 +59,9 @@ released yet; until 1.0, any release may break the API.
 - An agent skill in `skills/cindra/`, with a markup reference generated from the
   compiler (`cargo run -p cindra-compiler --example skill`). A test fails when it
   is out of date.
+- Style sheets: `<link rel="stylesheet">` loads a `.css` file whose rules name a
+  look, from properties and from `@apply` of utility classes. Dev mode reloads the
+  sheets as well. Rules are a single class with optional `:hover` or `:active`.
 - `examples/stress.rs`, which times big lists with no window.
 - Placeholder crates for the IR, macros, compiler and CLI.
 

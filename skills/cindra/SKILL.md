@@ -62,6 +62,10 @@ The rules that matter most:
   required.
 - Anything not in the reference is a compile error. Do not guess at classes or
   attributes; use the nearest one that is listed.
+- A look used more than once gets a name in `ui/style.css`, linked with
+  `<link rel="stylesheet" href="style.css">` before the root element:
+  `.btn { @apply px-4 h-10 rounded bg-blue-600; }` and `.btn:hover { @apply bg-blue-500; }`.
+  Do not repeat the same long class list on many elements.
 - Logic does not go in HTML. There are no ternaries, no `.length`, no arithmetic
   except `+`. Add a field or a method to the struct instead.
 
@@ -107,5 +111,5 @@ that uses it, and `cindra check` finds them all.
 ## Not available yet
 
 Components and `<slot>`, computed methods, borders, font weights, grid,
-scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
+CSS variables and media queries, scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
 `toggle()` and `set()`. Tell the user when a request needs one of these.

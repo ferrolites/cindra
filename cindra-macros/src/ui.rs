@@ -4,10 +4,9 @@
 //! The field table is read from the calling file, or else from it and all of `src/`.
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use cindra_compiler::{compile, table_from_project};
+use cindra_compiler::{compile_file, table_from_project};
 use proc_macro2::{Literal, Span, TokenStream};
 use quote::quote;
 use syn::{Error, LitStr};
@@ -21,24 +20,21 @@ pub(crate) fn expand(markup: &LitStr, caller: Option<PathBuf>) -> syn::Result<To
 
     // Relative to the crate's own folder, the one with `Cargo.toml`.
     let path = Path::new(&manifest).join(markup.value());
-    let text = fs::read_to_string(&path)
-        .map_err(|error| fail(format!("cannot read {}: {error}", path.display())))?;
 
     let (table, sources) = table_from_project(caller.as_deref(), &source_folder).map_err(fail)?;
-    let module =
-        compile(&text, &table).map_err(|error| fail(format!("{}:{error}", path.display())))?;
+    let compiled = compile_file(&path, &table).map_err(|error| fail(error.located(&path)))?;
 
-    let bytes = Literal::byte_string(&module.encode());
+    let bytes = Literal::byte_string(&compiled.module.encode());
     let path = literal(&path)?;
     // Including the files is how Cargo learns to build again when they change.
     let tracked = sources
         .iter()
-        .map(|source| literal(source))
+        .chain(&compiled.files)
+        .map(|file| literal(file))
         .collect::<syn::Result<Vec<_>>>()?;
 
     Ok(quote! {{
         #(const _: &str = ::core::include_str!(#tracked);)*
-        const _: &str = ::core::include_str!(#path);
         #[cfg(debug_assertions)]
         let source = ::cindra::UiSource::watched(#bytes, #path);
         #[cfg(not(debug_assertions))]

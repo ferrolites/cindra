@@ -27,7 +27,8 @@ they do.
 
 So Cindra takes the parts of the web that are nice to write and leaves the rest.
 
-- **A strict subset of HTML.** Flexbox and Tailwind-style classes. If something
+- **A strict subset of HTML and CSS.** Flexbox, Tailwind-style classes and your own
+  class names from `.css` files. If something
   isn't supported, you get an error that tells you where.
 - **Alpine-style attributes** such as `x-for`, `x-model` and `@click`.
 - **Your state is a plain struct.** No virtual DOM, no hooks, no rust ownership shenanigans. Methods take `&mut self` and change things.

@@ -28,12 +28,19 @@ impl Element {
     }
 }
 
-/// The one root element of `source`.
-pub(crate) fn parse(source: &str) -> Result<Element, CompileError> {
+/// A file of markup: its `<link>`s, then its one root element.
+pub(crate) struct Document {
+    pub links: Vec<Element>,
+    pub root: Element,
+}
+
+/// The root element of `source`, and the `<link>`s before it.
+pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
     let fail = |offset, message: String| Err(CompileError::at(source, offset, message));
     // Elements started and not yet ended, outermost first.
     let mut open: Vec<Element> = Vec::new();
     let mut root: Option<Element> = None;
+    let mut links = Vec::new();
 
     let emitter = DefaultEmitter::<usize>::new_with_span();
     for token in Tokenizer::new_with_emitter(source, emitter) {
@@ -58,6 +65,20 @@ pub(crate) fn parse(source: &str) -> Result<Element, CompileError> {
                     offset,
                     name,
                 };
+                if element.name == "style" {
+                    return fail(
+                        offset,
+                        "write rules in a .css file and link it with <link rel=\"stylesheet\">"
+                            .into(),
+                    );
+                }
+                if element.name == "link" {
+                    if !open.is_empty() {
+                        return fail(offset, "put <link> before the root element".into());
+                    }
+                    links.push(element);
+                    continue;
+                }
                 if open.is_empty() && root.is_some() {
                     return fail(
                         offset,
@@ -119,7 +140,7 @@ pub(crate) fn parse(source: &str) -> Result<Element, CompileError> {
         );
     }
     match root {
-        Some(root) => Ok(root),
+        Some(root) => Ok(Document { links, root }),
         None => fail(0, "there is no element in this file".into()),
     }
 }

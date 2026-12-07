@@ -4,7 +4,6 @@
 //! cindra check [MARKUP]... [--src DIR]   compile screens and print their errors
 //! ```
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -49,16 +48,10 @@ fn check(files: &[PathBuf], src: &Path) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", src.display()))?;
     let mut failed = 0;
     for file in files {
-        let result = fs::read_to_string(file)
-            .map_err(|error| format!("cannot read {}: {error}", file.display()))
-            .and_then(|text| {
-                cindra_compiler::compile(&text, &table)
-                    .map_err(|error| format!("{}:{error}", file.display()))
-            });
-        match result {
+        match cindra_compiler::compile_file(file, &table) {
             Ok(_) => println!("{}: ok", file.display()),
-            Err(message) => {
-                eprintln!("{message}");
+            Err(error) => {
+                eprintln!("{}", error.located(file));
                 failed += 1;
             }
         }

@@ -4,6 +4,7 @@
 //! The tables here are also what the agent skill's reference lists, so a class is added by
 //! adding a row.
 
+use crate::css::Sheet;
 use cindra_ir::{Align, Color, Decl, Display, Distribute, FlexDirection, Length, Side, State};
 
 /// What an element's classes add up to.
@@ -136,7 +137,10 @@ pub(crate) fn palette() -> (impl Iterator<Item = &'static str>, &'static [&'stat
 }
 
 /// Adds one class to `out`. The error says why it is not accepted.
-pub(crate) fn apply(class: &str, out: &mut Classes) -> Result<(), String> {
+pub(crate) fn apply(class: &str, out: &mut Classes, sheet: &Sheet) -> Result<(), String> {
+    if sheet.apply(class, out) {
+        return Ok(());
+    }
     if let Some((variant, rest)) = class.split_once(':') {
         let state = match variant {
             "hover" => State::Hover,
