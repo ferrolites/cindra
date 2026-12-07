@@ -90,15 +90,10 @@ uses about 10 MB at 1080p, and a counter with text about 10.7 MB. The target for
 a bare app is 25 MB or less at idle. Accessibility is not in these numbers.
 
 ## With an AI agent
-
-The repository has a skill that teaches coding agents Cindra's markup and state rules.
-With an agent that supports skills:
-
+If you want to use AI to build to apps, We got a skill for you!
 ```sh
 npx skills add ferrolites/cindra
 ```
-
-The `cindra` command has nothing to do with it, and works the same without.
 
 ## Where it's going
 
@@ -113,8 +108,6 @@ The `cindra` command has nothing to do with it, and works the same without.
 | 🟨 | The `cindra` CLI: `check` works, `new` and `ship` do not |
 
 See the [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The details live in
-the [technical spec](TechSpecs.md) and the
-[architecture notes](TechArchitecture.md).
 
 ## Contributing
 
