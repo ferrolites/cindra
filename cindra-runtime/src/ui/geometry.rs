@@ -73,6 +73,13 @@ impl IRect {
         IRect::new(self.x0 - n, self.y0 - n, self.x1 + n, self.y1 + n)
     }
 
+    /// The pixels this covers once multiplied by `factor`, rounded outwards.
+    pub fn scaled(&self, factor: f32) -> IRect {
+        let down = |n: i32| (n as f32 * factor).floor() as i32;
+        let up = |n: i32| (n as f32 * factor).ceil() as i32;
+        IRect::new(down(self.x0), down(self.y0), up(self.x1), up(self.y1))
+    }
+
     /// Clip to `bounds`; `None` when nothing remains.
     pub fn clip(&self, bounds: &IRect) -> Option<IRect> {
         self.intersect(bounds)

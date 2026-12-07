@@ -1,5 +1,5 @@
 //! Tailwind-style utility classes. One spacing unit is 4 pixels, and later classes
-//! win. Text colour and size are inherited, so `emit` handles them.
+//! win. Text colour, size and weight are inherited, so `emit` handles them.
 //!
 //! The tables here are also what the agent skill's reference lists, so a class is added by
 //! adding a row.
@@ -16,6 +16,7 @@ pub(crate) struct Classes {
     pub active: Vec<Decl>,
     pub text_color: Option<Color>,
     pub font_size: Option<f32>,
+    pub font_weight: Option<u16>,
     /// `overflow-y-auto` or `overflow-y-scroll`.
     pub scrolls: bool,
     /// `flex`: lay children out in a row, where a block would stack them.
@@ -31,10 +32,11 @@ enum Effect {
     Flex,
     Direction(FlexDirection),
     FontSize(f32),
+    Weight(u16),
     Scrolls,
 }
 
-use Effect::{Decl as D, Direction, FontSize};
+use Effect::{Decl as D, Direction, FontSize, Weight};
 
 /// Classes that stand alone.
 const FIXED: &[(&str, Effect)] = &[
@@ -84,6 +86,17 @@ const FIXED: &[(&str, Effect)] = &[
     ("text-xl", FontSize(20.0)),
     ("text-2xl", FontSize(24.0)),
     ("text-3xl", FontSize(30.0)),
+    ("text-4xl", FontSize(36.0)),
+    ("text-5xl", FontSize(48.0)),
+    ("font-light", Weight(300)),
+    ("font-normal", Weight(400)),
+    ("font-medium", Weight(500)),
+    ("font-semibold", Weight(600)),
+    ("font-bold", Weight(700)),
+    ("border", D(Decl::BorderWidth(1.0))),
+    ("border-0", D(Decl::BorderWidth(0.0))),
+    ("border-2", D(Decl::BorderWidth(2.0))),
+    ("border-4", D(Decl::BorderWidth(4.0))),
 ];
 
 /// What a spaced class sets, such as `p-4`.
@@ -166,6 +179,7 @@ pub(crate) fn apply(class: &str, out: &mut Classes, sheet: &Sheet) -> Result<(),
             Effect::Flex => out.flex = true,
             Effect::Direction(direction) => out.direction = Some(*direction),
             Effect::FontSize(px) => out.font_size = Some(*px),
+            Effect::Weight(weight) => out.font_weight = Some(*weight),
             Effect::Scrolls => out.scrolls = true,
         }
         return Ok(());
@@ -175,22 +189,16 @@ pub(crate) fn apply(class: &str, out: &mut Classes, sheet: &Sheet) -> Result<(),
 
 /// Classes that end in a number or a colour.
 fn apply_valued(class: &str, out: &mut Classes) -> Result<(), String> {
-    let unknown = || {
-        let hint = if class.starts_with("border") {
-            "; borders are not drawn yet"
-        } else if class.starts_with("font-") {
-            "; there is only one font weight so far"
-        } else {
-            ""
-        };
-        format!("unsupported class `{class}`{hint}")
-    };
+    let unknown = || format!("unsupported class `{class}`");
     let (name, value) = class.split_once('-').ok_or_else(unknown)?;
 
     match name {
         "bg" => out
             .base
             .push(Decl::Background(color(value).ok_or_else(unknown)?)),
+        "border" => out
+            .base
+            .push(Decl::BorderColor(color(value).ok_or_else(unknown)?)),
         "text" => out.text_color = Some(color(value).ok_or_else(unknown)?),
         _ => {
             let (_, spaced) = SPACED

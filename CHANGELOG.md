@@ -1,10 +1,35 @@
 # Changelog
 
 Notable changes to Cindra. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been
-released yet; until 1.0, any release may break the API.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until 1.0,
+any release may break the API.
 
 ## [Unreleased]
+
+### Added
+
+- Style sheets: `<link rel="stylesheet">` loads a `.css` file whose rules name a
+  look, from properties and from `@apply` of utility classes. Dev mode reloads the
+  sheets as well. Rules are a single class with optional `:hover` or `:active`.
+- `compile_file` in the compiler, which compiles a screen with the sheets it links.
+- CSS variables: declared in `:root` and read with `var(--name)` or
+  `var(--name, fallback)`.
+- Borders, the same on every side: `border`, `border-2`, `border-COLOR` and the
+  CSS `border`, `border-width` and `border-color`.
+- Font weights: `font-light` to `font-bold` and `font-weight`.
+- `text-4xl` and `text-5xl`.
+- Display scaling, with `View::set_scale` and `Headless::set_scale`.
+- The agent skill covers starting a project and has a starter theme.
+
+### Changed
+
+- Window and layout sizes are logical pixels, so a screen looks the same size on a
+  150% display as on a 100% one.
+- IR version 2. `Decl` has `BorderWidth`, `BorderColor` and `FontWeight`.
+- `PaintStyle` has `border_width` and `border`, and `TextStyle` has `weight`.
+- `CompileError` has a `file` field, set when the error is in a style sheet.
+
+## [0.1.0] - 2026-12-06
 
 ### Added
 
@@ -39,7 +64,9 @@ released yet; until 1.0, any release may break the API.
   with the keyboard work, on one line. `examples/ir_form.rs` shows it.
 - Dragging selects text in an input. Input method (IME) composition is shown at
   the caret and written to the app only once committed.
-- Copy, cut and paste in text inputs, through `arboard`. Pasted text is kept to\n  one line. On Linux this is the X11 clipboard (XWayland under Wayland).\n- Undo and redo (a word at a time), double click to select a word, Shift-click to
+- Copy, cut and paste in text inputs, through `arboard`. Pasted text is kept to
+  one line. On Linux this is the X11 clipboard (XWayland under Wayland).
+- Undo and redo (a word at a time), double click to select a word, Shift-click to
   extend, and a right-click menu drawn by the runtime.
 - `cindra-compiler` compiles static HTML with Tailwind-style utility classes into
   an `IrModule`, with `line:column` errors for anything outside the subset.
@@ -59,23 +86,4 @@ released yet; until 1.0, any release may break the API.
 - An agent skill in `skills/cindra/`, with a markup reference generated from the
   compiler (`cargo run -p cindra-compiler --example skill`). A test fails when it
   is out of date.
-- Style sheets: `<link rel="stylesheet">` loads a `.css` file whose rules name a
-  look, from properties and from `@apply` of utility classes. Dev mode reloads the
-  sheets as well. Rules are a single class with optional `:hover` or `:active`.
 - `examples/stress.rs`, which times big lists with no window.
-- Placeholder crates for the IR, macros, compiler and CLI.
-
-### Fixed
-
-- `Option` fields are refused where `None` would fail while running: `x-model`,
-  conditions, ordering and action arguments.
-- Classes such as `w-inf` are errors.
-- The compiler ignores `#[cfg(test)]` items when reading state.
-
-### Changed
-
-- IR version 1: `Target::Model` was added.
-- Text is clipped to its node's box.
-- `NodeId` is generational, so IDs of removed nodes are rejected.
-- `UiCore` is now `UiTree`, and the painter moved to `cindra_runtime::render`.
-- A node with no background now paints nothing, where it used to paint black.

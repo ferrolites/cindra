@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cindra_ir::IrModule;
 use softbuffer::{Context, Surface as SbSurface};
 use winit::application::ApplicationHandler;
-use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
@@ -71,6 +71,7 @@ pub fn run_reloadable<S: UiState>(
         modifiers: ModifiersState::empty(),
         caret: None,
         clipboard: Clipboard::default(),
+        scale: 1.0,
         pointer: (0.0, 0.0),
         pressed: None,
     };
@@ -94,6 +95,8 @@ struct Host<S: UiState> {
     /// The caret the input method was last told about. `None` while it is off.
     caret: Option<IRect>,
     clipboard: Clipboard,
+    /// The display's scale factor. Everything given to the view is divided by it.
+    scale: f64,
     /// Where the pointer is.
     pointer: (f64, f64),
     /// When and where the last press was, to notice a double click.
@@ -203,11 +206,26 @@ impl<S: UiState> Host<S> {
         }
         if let Some(area) = caret {
             window.set_ime_cursor_area(
-                PhysicalPosition::new(area.x0, area.y0),
-                PhysicalSize::new(area.width().max(1), area.height().max(1)),
+                LogicalPosition::new(area.x0, area.y0),
+                LogicalSize::new(area.width().max(1), area.height().max(1)),
             );
         }
         self.caret = caret;
+    }
+
+    /// Takes the window's size and scale factor to the view.
+    fn fit(&mut self, size: PhysicalSize<u32>) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        self.scale = window.scale_factor();
+        self.view.set_scale(self.scale as f32);
+        let logical = |n: u32| (f64::from(n) / self.scale).ceil() as u32;
+        self.dispatch(Input::Resized {
+            width: logical(size.width),
+            height: logical(size.height),
+        });
+        self.add_damage(self.view.full_damage());
     }
 
     fn add_damage(&mut self, damage: IRect) {
@@ -264,9 +282,9 @@ impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
         let (width, height) = self.config.size;
         let mut attributes = Window::default_attributes()
             .with_title(self.config.title.as_str())
-            .with_inner_size(PhysicalSize::new(width, height));
+            .with_inner_size(LogicalSize::new(width, height));
         if let Some((width, height)) = self.config.min_size {
-            attributes = attributes.with_min_inner_size(PhysicalSize::new(width, height));
+            attributes = attributes.with_min_inner_size(LogicalSize::new(width, height));
         }
 
         let window = match event_loop.create_window(attributes) {
@@ -293,8 +311,7 @@ impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
 
         self.window = Some(window);
         self.surface = Some(surface);
-        self.dispatch(Input::Resized { width, height });
-        self.add_damage(self.view.full_damage());
+        self.fit(inner);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -313,18 +330,21 @@ impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
                 {
                     return self.fail(event_loop, PlatformError::Surface(error.to_string()));
                 }
-                self.dispatch(Input::Resized {
-                    width: width.get(),
-                    height: height.get(),
-                });
-                self.add_damage(self.view.full_damage());
+                self.fit(size);
+            }
+
+            // A resize usually follows, but not if the size in pixels is the same.
+            WindowEvent::ScaleFactorChanged { .. } => {
+                if let Some(size) = self.window.as_ref().map(|window| window.inner_size()) {
+                    self.fit(size);
+                }
             }
 
             WindowEvent::CursorMoved { position, .. } => {
-                self.pointer = (position.x, position.y);
+                self.pointer = (position.x / self.scale, position.y / self.scale);
                 self.dispatch(Input::PointerMoved {
-                    x: position.x.floor() as i32,
-                    y: position.y.floor() as i32,
+                    x: self.pointer.0.floor() as i32,
+                    y: self.pointer.1.floor() as i32,
                 });
             }
             WindowEvent::CursorLeft { .. } => self.dispatch(Input::PointerLeft),
@@ -347,7 +367,7 @@ impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
                 // wheel up moves the content down.
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => -(lines * LINE_PIXELS),
-                    MouseScrollDelta::PixelDelta(position) => -position.y as f32,
+                    MouseScrollDelta::PixelDelta(position) => -(position.y / self.scale) as f32,
                 };
                 self.dispatch(Input::Wheel {
                     dy: dy.round() as i32,

@@ -8,12 +8,24 @@ description: Build desktop apps with Cindra, a Rust GUI toolkit where the UI is 
 A Cindra app is a Rust struct plus an HTML file. There is no JavaScript and no
 virtual DOM. The HTML is checked against the struct when the app is built.
 
+## Starting a project
+
+```sh
+cargo new my-app
+cd my-app
+cargo add cindra --git https://github.com/ferrolites/cindra
+```
+
+Then write `ui/index.html`, `ui/style.css` and `src/main.rs` as below, and run
+`cindra check` before `cargo run`.
+
 ## Layout
 
 ```text
 Cargo.toml        depends on `cindra`
 src/main.rs       the state, its actions, and main
 ui/index.html     the screen (a path in `ui!` is relative to the folder with Cargo.toml)
+ui/style.css      the colours and named looks
 ```
 
 ## The state
@@ -69,6 +81,49 @@ The rules that matter most:
 - Logic does not go in HTML. There are no ternaries, no `.length`, no arithmetic
   except `+`. Add a field or a method to the struct instead.
 
+## Making it look good
+
+The window is black and text is white unless you say otherwise, and no element has
+a default style: an `<h1>` or `<button>` looks like a `<span>` until you give it
+classes. Start from a theme like this and name every repeated look:
+
+```css
+:root {
+  --page: #09090b;
+  --card: #18181b;
+  --line: #3f3f46;
+  --accent: #2563eb;
+  --accent-hover: #3b82f6;
+  --muted: #a1a1aa;
+}
+
+.page { @apply flex flex-col gap-4 p-6; background: var(--page); }
+.card { @apply flex flex-col gap-3 p-4 rounded-xl border; background: var(--card); border-color: var(--line); }
+.title { @apply text-2xl font-bold; }
+.muted { @apply text-sm; color: var(--muted); }
+.field { @apply h-10 px-3 py-2 rounded-lg border grow; background: var(--page); border-color: var(--line); }
+.btn { @apply flex justify-center items-center h-10 px-4 rounded-lg font-semibold; background: var(--accent); }
+.btn:hover { background: var(--accent-hover); }
+```
+
+```html
+<link rel="stylesheet" href="style.css">
+<main class="page">
+  <h1 class="title">Notes</h1>
+  <div class="card">
+    <span class="muted">Add something to remember.</span>
+    <div class="flex gap-2">
+      <input class="field" x-model="draft">
+      <button class="btn" @click="add()"><span>Add</span></button>
+    </div>
+  </div>
+</main>
+```
+
+- Centre a button's label by putting it in a `<span>`, as `.btn` above expects.
+- Give an input `px-3 py-2` so its text is not against the edge.
+- Sizes are logical pixels; the display's scale is applied for you.
+
 ## Working: check every change
 
 Use `cindra check` as the loop. It compiles the screens against the state in `src/`
@@ -110,6 +165,6 @@ that uses it, and `cindra check` finds them all.
 
 ## Not available yet
 
-Components and `<slot>`, computed methods, borders, font weights, grid,
-CSS variables and media queries, scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
+Components and `<slot>`, computed methods, grid, borders on one side, text
+alignment, checkboxes, selects, images, media queries, scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
 `toggle()` and `set()`. Tell the user when a request needs one of these.

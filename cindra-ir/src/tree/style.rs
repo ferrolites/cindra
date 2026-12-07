@@ -46,7 +46,12 @@ pub enum Decl {
     /// Corner radius in pixels.
     Radius(f32),
     TextColor(Color),
+    /// Width of the border on every side, in pixels. It takes up room.
+    BorderWidth(f32),
+    BorderColor(Color),
     // Text
+    /// From 100 to 900; 400 is regular and 700 bold.
+    FontWeight(u16),
     /// Font size in pixels. It changes how big text is, so unlike the paint
     /// declarations it can move things.
     FontSize(f32),
@@ -57,7 +62,7 @@ impl Decl {
     pub fn is_paint_only(&self) -> bool {
         matches!(
             self,
-            Self::Background(_) | Self::Radius(_) | Self::TextColor(_)
+            Self::Background(_) | Self::Radius(_) | Self::TextColor(_) | Self::BorderColor(_)
         )
     }
 }

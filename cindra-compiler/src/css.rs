@@ -6,7 +6,10 @@
 //! .btn:hover { @apply bg-blue-500; }
 //! ```
 //!
-//! Only a single class is a selector, optionally with `:hover` or `:active`. A
+//! Variables are declared in `:root` as `--name: value;` and read with
+//! `var(--name)`, in any sheet of the screen. They are replaced while compiling.
+//!
+//! Otherwise only a single class is a selector, optionally with `:hover` or `:active`. A
 //! rule is a name for some declarations, nothing more: there is no cascade, and
 //! classes on an element apply in the order they are written. Anything else is an
 //! error with its line and column.
@@ -34,13 +37,29 @@ struct Rule {
 #[derive(Default)]
 pub(crate) struct Sheet {
     rules: HashMap<String, Rule>,
+    variables: HashMap<String, String>,
 }
 
 impl Sheet {
+    /// Adds the variables of one file. All files are given to this before any is
+    /// given to [`add`](Self::add), so a variable can be used before its `:root`.
+    pub fn declare_variables(&mut self, css: &str) -> Result<(), CompileError> {
+        self.read(css, true)
+    }
+
     /// Adds the rules of one file. Later files add to earlier ones.
     pub fn add(&mut self, css: &str) -> Result<(), CompileError> {
+        self.read(css, false)
+    }
+
+    /// Reads a file for its `:root` blocks or for its other rules.
+    fn read(&mut self, css: &str, variables: bool) -> Result<(), CompileError> {
         let mut input = Parser::new(css);
-        let mut top = Top { sheet: self, css };
+        let mut top = Top {
+            sheet: self,
+            css,
+            variables,
+        };
         let mut rules = StyleSheetParser::new(&mut input, &mut top);
         while let Some(result) = rules.next() {
             match result {
@@ -76,6 +95,7 @@ impl Sheet {
         out.active.extend(rule.active.iter().copied());
         out.text_color = rule.base.text_color.or(out.text_color);
         out.font_size = rule.base.font_size.or(out.font_size);
+        out.font_weight = rule.base.font_weight.or(out.font_weight);
         out.scrolls |= rule.base.scrolls;
         out.flex |= rule.base.flex;
         out.direction = rule.base.direction.or(out.direction);
@@ -121,27 +141,57 @@ fn text(input: &mut Parser<'_>) -> String {
 struct Top<'a> {
     sheet: &'a mut Sheet,
     css: &'a str,
+    /// Whether this pass is for `:root` or for everything else.
+    variables: bool,
+}
+
+/// What a rule's selector says to do with its block.
+enum Prelude {
+    Root,
+    Class(String, State),
+    /// Belongs to the other pass.
+    Skip,
 }
 
 impl<'i> QualifiedRuleParser<'i> for Top<'_> {
-    type Prelude = (String, State);
+    type Prelude = Prelude;
     type QualifiedRule = ();
     type Error = Why;
 
     fn parse_prelude(&mut self, input: &mut Parser<'i>) -> Result<Self::Prelude, ParseError<Why>> {
-        let (name, state) = selector(&text(input)).map_err(refuse)?;
-        Ok((name, state))
+        let text = text(input);
+        match (self.variables, text == ":root") {
+            (true, true) => Ok(Prelude::Root),
+            (false, false) => {
+                let (name, state) = selector(&text).map_err(refuse)?;
+                Ok(Prelude::Class(name, state))
+            }
+            _ => Ok(Prelude::Skip),
+        }
     }
 
     fn parse_block(
         &mut self,
-        (name, state): Self::Prelude,
+        prelude: Prelude,
         _: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<(), ParseError<Why>> {
-        let mut body = Body {
-            rule: self.sheet.rules.entry(name).or_default(),
-            state,
+        let Sheet { rules, variables } = &mut *self.sheet;
+        let mut body = match prelude {
+            Prelude::Root => Body {
+                variables,
+                rule: None,
+                state: State::Base,
+            },
+            Prelude::Class(name, state) => Body {
+                variables,
+                rule: Some(rules.entry(name).or_default()),
+                state,
+            },
+            Prelude::Skip => {
+                text(input);
+                return Ok(());
+            }
         };
         for result in RuleBodyParser::new(input, &mut body) {
             let Err((error, slice, _)) = result else {
@@ -180,9 +230,48 @@ impl<'i> AtRuleParser<'i> for Top<'_> {
     }
 }
 
+/// `value` with every `var(--name)` and `var(--name, fallback)` replaced.
+fn expand(
+    value: &str,
+    variables: &HashMap<String, String>,
+    depth: usize,
+) -> Result<String, String> {
+    let Some(start) = value.find("var(") else {
+        return Ok(value.to_string());
+    };
+    // Bounds both a variable that names itself and one that grows without end.
+    if depth > 16 || value.len() > 4096 {
+        return Err("these variables refer to each other without end".into());
+    }
+    let inside = &value[start + 4..];
+    let mut open = 0;
+    let end = inside
+        .char_indices()
+        .find(|&(_, c)| {
+            open += i32::from(c == '(') - i32::from(c == ')');
+            open < 0
+        })
+        .map(|(at, _)| at)
+        .ok_or("`var(` is never closed")?;
+    let (name, fallback) = match inside[..end].split_once(',') {
+        Some((name, fallback)) => (name.trim(), Some(fallback.trim())),
+        None => (inside[..end].trim(), None),
+    };
+    let found = variables
+        .get(name)
+        .map(String::as_str)
+        .or(fallback)
+        .ok_or_else(|| format!("`{name}` is not defined in `:root`"))?;
+    let rest = &inside[end + 1..];
+    let value = format!("{}{found}{rest}", &value[..start]);
+    expand(&value, variables, depth + 1)
+}
+
 /// Reads what is between the braces of one rule.
 struct Body<'a> {
-    rule: &'a mut Rule,
+    variables: &'a mut HashMap<String, String>,
+    /// `None` inside `:root`.
+    rule: Option<&'a mut Rule>,
     state: State,
 }
 
@@ -196,7 +285,21 @@ impl<'i> DeclarationParser<'i> for Body<'_> {
         input: &mut Parser<'i>,
         _: &ParserState,
     ) -> Result<(), ParseError<Why>> {
-        declare(&property, &text(input), self.state, self.rule).map_err(refuse)
+        let value = text(input);
+        let Some(rule) = self.rule.as_deref_mut() else {
+            if !property.starts_with("--") {
+                return Err(refuse(
+                    "`:root` holds only variables, such as `--accent: #2563eb`",
+                ));
+            }
+            self.variables.insert(property.to_string(), value);
+            return Ok(());
+        };
+        if property.starts_with("--") {
+            return Err(refuse("declare variables in `:root`"));
+        }
+        let value = expand(&value, self.variables, 0).map_err(refuse)?;
+        declare(&property, &value, self.state, rule).map_err(refuse)
     }
 }
 
@@ -211,11 +314,14 @@ impl<'i> AtRuleParser<'i> for Body<'_> {
         name: CowRcStr<'i>,
         input: &mut Parser<'i>,
     ) -> Result<(), ParseError<Why>> {
+        let Some(rule) = self.rule.as_deref_mut() else {
+            return Err(refuse("`:root` holds only variables"));
+        };
         if &*name != "apply" {
             return Err(refuse("only `@apply` is supported"));
         }
         for class in text(input).split_whitespace() {
-            apply_name(class, self.state, self.rule).map_err(refuse)?;
+            apply_name(class, self.state, rule).map_err(refuse)?;
         }
         Ok(())
     }
@@ -408,6 +514,37 @@ fn one<'a>(value: &'a str, allowed: &[&str]) -> Result<&'a str, String> {
     }
 }
 
+/// `none`, or a width, then `solid` if written, then a colour.
+fn border(value: &str, out: &mut Classes) -> Result<(), String> {
+    if value == "none" {
+        out.base.push(Decl::BorderWidth(0.0));
+        return Ok(());
+    }
+    let parts: Vec<&str> = value.split_whitespace().filter(|p| *p != "solid").collect();
+    let [width, rest @ ..] = &parts[..] else {
+        return Err("write a border as `1px solid #333333`".into());
+    };
+    out.base.push(Decl::BorderWidth(pixels(width)?));
+    match rest {
+        [] => {}
+        [tint] => out.base.push(Decl::BorderColor(color(tint)?)),
+        _ => return Err("write a border as `1px solid #333333`".into()),
+    }
+    Ok(())
+}
+
+fn weight(value: &str) -> Result<u16, String> {
+    match value {
+        "normal" => Ok(400),
+        "bold" => Ok(700),
+        _ => value
+            .parse()
+            .ok()
+            .filter(|n| (100..=900).contains(n))
+            .ok_or_else(|| format!("`{value}` is not a weight; use 100 to 900")),
+    }
+}
+
 /// Turns `property: value` into what the utility classes would have made.
 fn property_into(property: &str, value: &str, out: &mut Classes) -> Result<(), String> {
     let number = |value: &str| {
@@ -447,6 +584,10 @@ fn property_into(property: &str, value: &str, out: &mut Classes) -> Result<(), S
         "color" => out.text_color = Some(color(value)?),
         "font-size" => out.font_size = Some(pixels(value)?),
         "border-radius" => out.base.push(Decl::Radius(pixels(value)?)),
+        "border-width" => out.base.push(Decl::BorderWidth(pixels(value)?)),
+        "border-color" => out.base.push(Decl::BorderColor(color(value)?)),
+        "border" => border(value, out)?,
+        "font-weight" => out.font_weight = Some(weight(value)?),
         "display" => match one(value, &["flex", "block", "none"])? {
             "flex" => out.flex = true,
             "none" => out.base.push(Decl::Display(Display::None)),
@@ -512,10 +653,8 @@ fn property_into(property: &str, value: &str, out: &mut Classes) -> Result<(), S
             );
         }
         _ => {
-            let hint = if property.starts_with("border") {
-                "; borders are not drawn yet"
-            } else if property.starts_with("font-") {
-                "; there is only one font weight so far"
+            let hint = if property.starts_with("border-") {
+                "; a border is the same on every side"
             } else {
                 ""
             };

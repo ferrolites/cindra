@@ -60,6 +60,7 @@ pub fn compile_file(path: &Path, table: &FieldTable) -> Result<Compiled, Compile
 
     let folder = path.parent().unwrap_or(Path::new(""));
     let mut sheet = Sheet::default();
+    let mut sheets = Vec::new();
     let mut files = vec![path.to_path_buf()];
     for link in &document.links {
         let problem = |message: &str| CompileError::at(&source, link.offset, message).in_file(path);
@@ -74,8 +75,15 @@ pub fn compile_file(path: &Path, table: &FieldTable) -> Result<Compiled, Compile
         let css_path = folder.join(href);
         let css = fs::read_to_string(&css_path)
             .map_err(|error| CompileError::unreadable(&css_path, &error))?;
-        sheet.add(&css).map_err(|error| error.in_file(&css_path))?;
+        sheet
+            .declare_variables(&css)
+            .map_err(|error| error.in_file(&css_path))?;
+        sheets.push(css);
         files.push(css_path);
+    }
+    // The first file is the markup.
+    for (css, css_path) in sheets.iter().zip(&files[1..]) {
+        sheet.add(css).map_err(|error| error.in_file(css_path))?;
     }
 
     let module =

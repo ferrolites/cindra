@@ -18,6 +18,9 @@ pub struct PaintStyle {
     pub hover: Rgb,
     pub active: Rgb,
     pub radius: f64,
+    /// Zero for no border.
+    pub border_width: f64,
+    pub border: Rgb,
 }
 
 impl PaintStyle {
@@ -28,6 +31,8 @@ impl PaintStyle {
             hover: color,
             active: color,
             radius,
+            border_width: 0.0,
+            border: [0, 0, 0],
         }
     }
 }

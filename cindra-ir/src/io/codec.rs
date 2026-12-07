@@ -15,7 +15,7 @@ use crate::IrModule;
 const MAGIC: [u8; 4] = *b"CNDR";
 
 /// Bump this whenever a change to the IR types changes the bytes.
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// Why some bytes could not be decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]

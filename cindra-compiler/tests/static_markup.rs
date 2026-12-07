@@ -151,7 +151,7 @@ fn an_error_says_where_and_why() {
 #[test]
 fn what_is_outside_the_subset_is_refused() {
     let cases = [
-        ("<div class=\"border\"></div>", "borders are not drawn yet"),
+        ("<div class=\"border-t\"></div>", "unsupported class `border-t`"),
         ("<div class=\"floaty\"></div>", "unsupported class `floaty`"),
         ("<div class=\"w-inf\"></div>", "unsupported class"),
         ("<div class=\"p-1e9\"></div>", "unsupported class"),

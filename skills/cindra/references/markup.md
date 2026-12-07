@@ -37,15 +37,17 @@ Not supported: `a ? b : c`, `.length`, `-`, `*`, `/`, assignment, method calls,
 toggle(), set(). Put the logic in a method of the app.
 
 CLASSES
-flex hidden flex-row flex-col flex-wrap flex-1 grow shrink-0 overflow-y-auto overflow-y-scroll items-start items-center items-end items-stretch justify-start justify-center justify-end justify-between justify-around justify-evenly w-full h-full rounded rounded-md rounded-lg rounded-xl rounded-full text-xs text-sm text-base text-lg text-xl text-2xl text-3xl
+flex hidden flex-row flex-col flex-wrap flex-1 grow shrink-0 overflow-y-auto overflow-y-scroll items-start items-center items-end items-stretch justify-start justify-center justify-end justify-between justify-around justify-evenly w-full h-full rounded rounded-md rounded-lg rounded-xl rounded-full text-xs text-sm text-base text-lg text-xl text-2xl text-3xl text-4xl text-5xl font-light font-normal font-medium font-semibold font-bold border border-0 border-2 border-4
 gap-N w-N h-N p-N px-N py-N pt-N pr-N pb-N pl-N m-N mx-N my-N mt-N mr-N mb-N ml-N   (N is a number of 4 pixel units, such as p-4 or w-64)
-bg-COLOR  text-COLOR   COLOR is white, black, or FAMILY-SHADE
+bg-COLOR  text-COLOR  border-COLOR   COLOR is white, black, or FAMILY-SHADE
 hover:bg-COLOR  active:bg-COLOR   (the element also needs a bg-* class)
 FAMILY: slate gray zinc red green blue
 SHADE: 50 100 200 300 400 500 600 700 800 900 950
 A div stacks its children. Add `flex` to put them in a row.
-Not supported: borders, font weights, grid, positioning, shadows, other
-variants.
+A border takes room and is the same on every side.
+Text starts at the top left of its box. To centre or right-align it, put it
+in a <span> and give the parent flex justify-center items-center.
+Not supported: grid, positioning, shadows, text-center, other variants.
 
 STYLE SHEETS
 Name a look you use more than once. Put <link rel="stylesheet" href="style.css">
@@ -54,12 +56,16 @@ before the root element; the path is relative to the HTML file. A rule is one cl
 .btn:hover { @apply bg-blue-500; }
 @apply lists utility classes. Properties: width height min-width min-height
 max-width max-height padding margin (and -top -right -bottom -left) gap background
-color font-size border-radius display (flex, block, none) flex-direction flex-wrap
+color font-size font-weight border (1px solid #333) border-width border-color
+border-radius display (flex, block, none) flex-direction flex-wrap
 flex-grow flex-shrink align-items justify-content overflow-y. Lengths are px, rem, %
 or auto; colours are #rgb or #rrggbb. Only the background can change on :hover and
 :active. Classes on an element apply in the order written, so the last one wins.
 A class name must not be a built-in class.
-Not supported: other selectors, @media, @import, var(), !important, <style>,
+Variables: declare them in :root { --accent: #2563eb; } and use var(--accent) or
+var(--accent, #fff) as a property value. They work across all linked sheets, but
+not inside @apply.
+Not supported: other selectors, @media, @import, calc(), rgb(), !important, <style>,
 style="...".
 
 EXAMPLE

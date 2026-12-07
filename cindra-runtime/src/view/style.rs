@@ -34,12 +34,17 @@ pub(crate) fn place(kind: NodeKind, parent_scrolls: bool, style: &mut taffy::Sty
     }
 }
 
+/// A border given a width and no colour.
+const DEFAULT_BORDER: Rgb = [0x52, 0x52, 0x5b];
+
 /// The paint settings found so far while applying declarations.
 #[derive(Clone, Copy, Default)]
 struct Paint {
     /// `None` until a background is declared: the box is then not painted.
     background: Option<Rgb>,
     radius: f32,
+    border_width: f32,
+    border: Option<Rgb>,
     text: TextStyle,
 }
 
@@ -64,6 +69,8 @@ pub(crate) fn resolve(layers: &[&Style]) -> Resolved {
             hover: hover.background.unwrap_or_default(),
             active: active.background.unwrap_or_default(),
             radius: f64::from(base.radius),
+            border_width: f64::from(base.border_width),
+            border: base.border.unwrap_or(DEFAULT_BORDER),
         },
         text: base.text,
     }
@@ -126,6 +133,17 @@ fn apply(decl: &Decl, style: &mut taffy::Style, paint: &mut Paint) {
         Decl::Radius(px) => paint.radius = px,
         Decl::TextColor(color) => paint.text.color = color.0,
         Decl::FontSize(px) => paint.text.size = px,
+        Decl::FontWeight(weight) => paint.text.weight = weight,
+        Decl::BorderColor(color) => paint.border = Some(color.0),
+        Decl::BorderWidth(px) => {
+            paint.border_width = px;
+            style.border = taffy::Rect {
+                left: length(px),
+                right: length(px),
+                top: length(px),
+                bottom: length(px),
+            };
+        }
     }
 }
 

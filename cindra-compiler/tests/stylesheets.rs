@@ -133,7 +133,15 @@ fn mistakes_in_a_sheet_name_the_sheet_and_the_place() {
             ".a { float: left; }",
             "style.css:1:6: unsupported property `float`",
         ),
-        (".a { border: 1px solid red; }", "borders are not drawn yet"),
+        (".a { border: 1px solid red; }", "not a colour"),
+        (".a { border-top: 1px; }", "same on every side"),
+        (".a { width: var(--no); }", "not defined in `:root`"),
+        (
+            ":root { --a: var(--a); } .a { width: var(--a); }",
+            "without end",
+        ),
+        (":root { width: 1px; }", "only variables"),
+        (".a { --x: 1px; }", "declare variables in `:root`"),
         (".a { width: 10em; }", "not a length"),
         (".a { background: red; }", "not a colour"),
         ("div { width: 1px; }", "a selector is one class"),
@@ -212,6 +220,23 @@ fn braces_in_comments_do_not_end_a_rule() {
     let base = &module.styles[0].base;
     assert!(base.contains(&Decl::Width(Length::Px(10.0))));
     assert!(base.contains(&Decl::Height(Length::Px(32.0))));
+}
+
+#[test]
+fn variables_borders_and_weights() {
+    let page = screen(
+        "variables",
+        &format!(r#"{LINK}<div><div id="b" class="card"></div></div>"#),
+        ".card { width: var(--size); height: var(--missing, 40px); border: 4px solid var(--line);
+                 font-weight: bold; }
+         :root { --size: 40px; --red: #ff0000; --line: var(--red); }",
+    );
+    let module = compile_file(&page, &NoState::table()).unwrap().module;
+    let ui = Headless::new(module, NoState).unwrap();
+    let area = ui.node("b").unwrap().abs_rect;
+    assert_eq!((area.width(), area.height()), (40, 40));
+    assert_eq!(ui.surface().rgb(1, 20), [255, 0, 0]);
+    assert_eq!(ui.surface().rgb(20, 20), [0, 0, 0]);
 }
 
 #[test]

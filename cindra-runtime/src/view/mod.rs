@@ -140,6 +140,8 @@ pub struct View<S: UiState> {
     live: Live,
     state: S,
     painter: Option<Painter>,
+    /// Surface pixels to one pixel of the tree.
+    scale: f32,
     /// The last fingerprint of each top-level field.
     prints: Vec<Option<u64>>,
     /// The open right-click menu.
@@ -165,6 +167,7 @@ impl<S: UiState> View<S> {
             live,
             state,
             painter: None,
+            scale: 1.0,
             menu: None,
             resources: Resources::new(),
         };
@@ -255,6 +258,12 @@ impl<S: UiState> View<S> {
         self.finish(update)
     }
 
+    /// Sets the display's scale factor. Layout, events and damage stay in logical
+    /// pixels; only painting is scaled, so the surface is `scale` times larger.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+    }
+
     /// Draws `damage` onto the surface and presents it. The whole window is drawn
     /// instead when the surface can't be trusted to still hold the last frame.
     pub fn paint(&mut self, surface: &mut dyn Surface, damage: IRect) {
@@ -268,15 +277,17 @@ impl<S: UiState> View<S> {
         let fresh = self
             .painter
             .as_ref()
-            .is_none_or(|p| p.width() != painter_width);
+            .is_none_or(|p| p.width() != painter_width || p.scale() != self.scale);
         if fresh {
-            self.painter = Some(Painter::new(painter_width));
+            let mut painter = Painter::new(painter_width);
+            painter.set_scale(self.scale);
+            self.painter = Some(painter);
         }
 
         let area = if fresh || surface.age() != 1 {
             Some(window)
         } else {
-            damage.clip(&window)
+            damage.scaled(self.scale).clip(&window)
         };
         let (Some(area), Some(painter)) = (area, self.painter.as_mut()) else {
             return;

@@ -7,7 +7,7 @@ use std::fmt;
 pub struct WindowConfig {
     /// Shown in the title bar.
     pub title: String,
-    /// Inner size in pixels.
+    /// Inner size in logical pixels, which the display's scale multiplies.
     pub size: (u32, u32),
     /// The smallest the user may make it.
     pub min_size: Option<(u32, u32)>,
@@ -23,7 +23,7 @@ impl WindowConfig {
         }
     }
 
-    /// Sets the inner size in pixels.
+    /// Sets the inner size in logical pixels.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.size = (width, height);
         self

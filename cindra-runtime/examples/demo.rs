@@ -479,6 +479,7 @@ mod scene {
                     hover: lighten(base, 40),
                     active: darken(base, 40),
                     radius: 10.0,
+                    ..Default::default()
                 };
                 let button = NodeSpec {
                     interactive: true,

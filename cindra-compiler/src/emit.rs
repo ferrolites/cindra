@@ -30,6 +30,7 @@ const INPUT_WIDTH: f32 = 200.0;
 struct Inherited {
     text_color: Option<Color>,
     font_size: Option<f32>,
+    font_weight: Option<u16>,
 }
 
 /// Loop variables are numbered in a 64-bit set by the IR's checks.
@@ -102,6 +103,7 @@ impl Emitter<'_> {
         }
         inherited.text_color = classes.text_color.or(inherited.text_color);
         inherited.font_size = classes.font_size.or(inherited.font_size);
+        inherited.font_weight = classes.font_weight.or(inherited.font_weight);
 
         if !element.text.is_empty() && !element.children.is_empty() {
             return Err(self.error(
@@ -269,13 +271,17 @@ impl Emitter<'_> {
         let mut base = Vec::new();
         base.extend(classes.direction.map(Decl::FlexDirection));
         base.extend(classes.base);
-        if classes.text_color.is_some() || classes.font_size.is_some() {
+        if classes.text_color.is_some()
+            || classes.font_size.is_some()
+            || classes.font_weight.is_some()
+        {
             // Children would not follow, since the IR does not inherit.
             if !shows_text {
                 return Err("text classes in `:class` go on the element with the text".into());
             }
             base.extend(classes.text_color.map(Decl::TextColor));
             base.extend(classes.font_size.map(Decl::FontSize));
+            base.extend(classes.font_weight.map(Decl::FontWeight));
         }
         let variants = [
             (State::Hover, classes.hover),
@@ -464,6 +470,7 @@ impl Emitter<'_> {
         if shows_text {
             base.extend(inherited.text_color.map(Decl::TextColor));
             base.extend(inherited.font_size.map(Decl::FontSize));
+            base.extend(inherited.font_weight.map(Decl::FontWeight));
         }
 
         let variants = [

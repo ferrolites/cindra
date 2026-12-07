@@ -83,13 +83,15 @@ pub fn reference() -> String {
         &format!(
             "{}\n\
              {}   (N is a number of 4 pixel units, such as p-4 or w-64)\n\
-             bg-COLOR  text-COLOR   COLOR is white, black, or FAMILY-SHADE\n\
+             bg-COLOR  text-COLOR  border-COLOR   COLOR is white, black, or FAMILY-SHADE\n\
              hover:bg-COLOR  active:bg-COLOR   (the element also needs a bg-* class)\n\
              FAMILY: {}\n\
              SHADE: {}\n\
              A div stacks its children. Add `flex` to put them in a row.\n\
-             Not supported: borders, font weights, grid, positioning, shadows, other\n\
-             variants.",
+             A border takes room and is the same on every side.\n\
+             Text starts at the top left of its box. To centre or right-align it, put it\n\
+             in a <span> and give the parent flex justify-center items-center.\n\
+             Not supported: grid, positioning, shadows, text-center, other variants.",
             fixed_names().collect::<Vec<_>>().join(" "),
             spaced.join(" "),
             families.collect::<Vec<_>>().join(" "),
@@ -105,12 +107,16 @@ pub fn reference() -> String {
          .btn:hover { @apply bg-blue-500; }\n\
          @apply lists utility classes. Properties: width height min-width min-height\n\
          max-width max-height padding margin (and -top -right -bottom -left) gap background\n\
-         color font-size border-radius display (flex, block, none) flex-direction flex-wrap\n\
+         color font-size font-weight border (1px solid #333) border-width border-color\n\
+         border-radius display (flex, block, none) flex-direction flex-wrap\n\
          flex-grow flex-shrink align-items justify-content overflow-y. Lengths are px, rem, %\n\
          or auto; colours are #rgb or #rrggbb. Only the background can change on :hover and\n\
          :active. Classes on an element apply in the order written, so the last one wins.\n\
          A class name must not be a built-in class.\n\
-         Not supported: other selectors, @media, @import, var(), !important, <style>,\n\
+         Variables: declare them in :root { --accent: #2563eb; } and use var(--accent) or\n\
+         var(--accent, #fff) as a property value. They work across all linked sheets, but\n\
+         not inside @apply.\n\
+         Not supported: other selectors, @media, @import, calc(), rgb(), !important, <style>,\n\
          style=\"...\".",
     );
 

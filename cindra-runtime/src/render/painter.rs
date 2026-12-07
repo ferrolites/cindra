@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use parley::PositionedLayoutItem;
-use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape};
+use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape, Stroke};
 use vello_cpu::peniko::Color;
 use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
@@ -28,6 +28,7 @@ pub struct Painter {
     ctx: RenderContext,
     pixmap: Pixmap,
     order: Vec<NodeId>,
+    scale: f32,
 }
 
 impl Painter {
@@ -37,6 +38,7 @@ impl Painter {
             ctx: RenderContext::new(w, BAND_H as u16),
             pixmap: Pixmap::new(w, BAND_H as u16),
             order: Vec::new(),
+            scale: 1.0,
         }
     }
 
@@ -44,7 +46,16 @@ impl Painter {
         self.w
     }
 
-    /// Repaint `damage` (already clipped to the window) into `buf`.
+    /// Sets how many pixels of the buffer one pixel of the tree covers.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Repaint `damage`, in buffer pixels and clipped to the window, into `buf`.
     /// Returns the number of bands rendered.
     pub fn paint(
         &mut self,
@@ -59,19 +70,22 @@ impl Painter {
         let cols = damage.x0.max(0)..damage.x1.min(w);
         let mut bands = 0;
 
-        for b in band_range(&damage, ui.size().1 as i32) {
+        // Bands are in buffer pixels; the tree is drawn through the scale.
+        let height = (ui.size().1 as f32 * self.scale).ceil() as i32;
+        for b in band_range(&damage, height.min(damage.y1)) {
             let band_y = b * BAND_H;
-            let band = IRect::new(0, band_y, w, band_y + BAND_H);
+            let band = IRect::new(0, band_y, w, band_y + BAND_H).scaled(self.scale.recip());
 
             self.ctx.reset();
-            self.ctx
-                .set_transform(Affine::translate((0.0, -(band_y as f64))));
+            self.ctx.set_transform(
+                Affine::translate((0.0, -(band_y as f64))) * Affine::scale(f64::from(self.scale)),
+            );
             self.ctx.set_paint(Color::from_rgb8(0, 0, 0));
             self.ctx.fill_rect(&Rect::new(
                 0.0,
-                band_y as f64,
-                w as f64,
-                (band_y + BAND_H) as f64,
+                f64::from(band.y0),
+                f64::from(band.x1),
+                f64::from(band.y1),
             ));
 
             for &id in &self.order {
@@ -113,6 +127,22 @@ impl Painter {
                             rc.y1 as f64,
                         ));
                     }
+                }
+                if n.paint.border_width > 0.0 {
+                    // A stroke is centred on its path, so the path is inset by half.
+                    let width = n.paint.border_width;
+                    let half = width / 2.0;
+                    let path = RoundedRect::new(
+                        rc.x0 as f64 + half,
+                        rc.y0 as f64 + half,
+                        rc.x1 as f64 - half,
+                        rc.y1 as f64 - half,
+                        (n.paint.radius - half).max(0.0),
+                    );
+                    let [r, g, b8] = n.paint.border;
+                    self.ctx.set_paint(Color::from_rgb8(r, g, b8));
+                    self.ctx.set_stroke(Stroke::new(width));
+                    self.ctx.stroke_path(&path.to_path(0.1));
                 }
                 if let Some(text) = ui.text_paint(id) {
                     self.ctx.push_clip_rect(&Rect::new(

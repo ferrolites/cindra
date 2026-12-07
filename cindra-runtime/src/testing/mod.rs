@@ -113,6 +113,16 @@ impl<S: UiState> Headless<S> {
         &self.last
     }
 
+    /// Acts as a display with this scale factor: the surface grows by it, while
+    /// layout and events stay as they were.
+    pub fn set_scale(&mut self, scale: f32) {
+        let area = self.view.full_damage();
+        let pixels = area.scaled(scale);
+        self.view.set_scale(scale);
+        self.surface.resize(pixels.x1 as u32, pixels.y1 as u32);
+        self.view.paint(&mut self.surface, area);
+    }
+
     /// Moves the pointer onto the middle of the node with this `id`.
     pub fn hover(&mut self, id: &str) -> &Update {
         let (x, y) = self.centre_of(id);

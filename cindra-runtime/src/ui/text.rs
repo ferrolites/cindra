@@ -4,7 +4,8 @@
 //! line, and slide sideways to keep the caret visible. Fonts come from the system.
 
 use parley::{
-    FontContext, FontFamily, Layout, LayoutContext, PlainEditor, PlainEditorDriver, StyleProperty,
+    FontContext, FontFamily, FontWeight, Layout, LayoutContext, PlainEditor, PlainEditorDriver,
+    StyleProperty,
 };
 use taffy::{AvailableSpace, Size};
 
@@ -54,6 +55,8 @@ pub struct TextStyle {
     pub size: f32,
     /// Colour of every glyph.
     pub color: Rgb,
+    /// From 100 to 900.
+    pub weight: u16,
 }
 
 impl Default for TextStyle {
@@ -61,6 +64,7 @@ impl Default for TextStyle {
         Self {
             size: DEFAULT_FONT_SIZE,
             color: DEFAULT_TEXT_COLOR,
+            weight: 400,
         }
     }
 }
@@ -119,6 +123,9 @@ impl TextBlock {
             .insert(StyleProperty::FontFamily(FontFamily::from(
                 DEFAULT_FAMILIES,
             )));
+        editor
+            .edit_styles()
+            .insert(StyleProperty::FontWeight(weight(style)));
         editor.set_text(content);
         editor.refresh_layout(&mut system.fonts, &mut system.layouts);
         let mut block = Self::new(content, style);
@@ -377,6 +384,9 @@ impl TextBlock {
             editor
                 .edit_styles()
                 .insert(StyleProperty::FontSize(style.size));
+            editor
+                .edit_styles()
+                .insert(StyleProperty::FontWeight(weight(style)));
         }
         true
     }
@@ -470,11 +480,16 @@ impl TextBlock {
                 .layouts
                 .ranged_builder(&mut system.fonts, &self.content, 1.0, true);
         builder.push_default(StyleProperty::FontSize(self.style.size));
+        builder.push_default(StyleProperty::FontWeight(weight(self.style)));
         builder.push_default(StyleProperty::FontFamily(FontFamily::from(
             DEFAULT_FAMILIES,
         )));
         self.layout = Some(builder.build(&self.content));
     }
+}
+
+fn weight(style: TextStyle) -> FontWeight {
+    FontWeight::new(f32::from(style.weight))
 }
 
 /// A node's shaped text, ready to draw.
