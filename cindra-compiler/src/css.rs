@@ -14,6 +14,10 @@
 use std::collections::HashMap;
 
 use cindra_ir::{Align, Color, Decl, Display, Distribute, FlexDirection, Length, Side};
+use cssparser::{
+    AtRuleParser, CowRcStr, DeclarationParser, ParseError, ParseErrorKind, Parser, ParserState,
+    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
+};
 
 use crate::CompileError;
 use crate::classes::{self, Classes};
@@ -35,35 +39,29 @@ pub(crate) struct Sheet {
 impl Sheet {
     /// Adds the rules of one file. Later files add to earlier ones.
     pub fn add(&mut self, css: &str) -> Result<(), CompileError> {
-        let fail = |offset, why: String| Err(CompileError::at(css, offset, why));
-        let mut at = 0;
-        loop {
-            at = skip(css, at);
-            if at >= css.len() {
-                return Ok(());
+        let mut input = Parser::new(css);
+        let mut top = Top { sheet: self, css };
+        let mut rules = StyleSheetParser::new(&mut input, &mut top);
+        while let Some(result) = rules.next() {
+            match result {
+                // The parser closes an open block at the end of the file by itself.
+                Ok(()) => {
+                    let end = rules.input.position().byte_index();
+                    if !css[..end].ends_with('}') {
+                        return Err(CompileError::at(css, end, "a `{` is never closed"));
+                    }
+                }
+                Err((error, slice, _)) => {
+                    let (at, why) = match error.kind {
+                        ParseErrorKind::Custom(why) => (why.at, why.message),
+                        ParseErrorKind::Basic(_) => (None, "a rule needs `{ ... }`".into()),
+                    };
+                    let at = at.unwrap_or_else(|| offset(css, slice));
+                    return Err(CompileError::at(css, at, why));
+                }
             }
-            if css[at..].starts_with('@') {
-                return fail(
-                    at,
-                    "`@media`, `@import` and other at-rules are not supported".into(),
-                );
-            }
-            let Some(open) = css[at..].find('{').map(|n| at + n) else {
-                return fail(at, "a rule needs `{ ... }`".into());
-            };
-            let Some(close) = css[open..].find('}').map(|n| open + n) else {
-                return fail(open, "this `{` is never closed".into());
-            };
-            if css[open + 1..close].contains('{') {
-                return fail(open, "rules cannot be nested".into());
-            }
-
-            let (name, state) =
-                selector(css[at..open].trim()).map_err(|why| CompileError::at(css, at, why))?;
-            let rule = self.rules.entry(name.to_string()).or_default();
-            body(css, open + 1, close, state, rule)?;
-            at = close + 1;
         }
+        Ok(())
     }
 
     /// Adds the class to `out`, if the sheets define it.
@@ -85,17 +83,161 @@ impl Sheet {
     }
 }
 
-/// Skips white space and comments, returning where the next token starts.
-fn skip(css: &str, mut at: usize) -> usize {
-    loop {
-        let rest = &css[at..];
-        let trimmed = rest.trim_start();
-        at += rest.len() - trimmed.len();
-        if trimmed.starts_with("/*") {
-            at = css[at..].find("*/").map_or(css.len(), |n| at + n + 2);
-        } else {
-            return at;
+/// Why something was refused. `at` is set when it is not where the parser says.
+struct Why {
+    at: Option<usize>,
+    message: String,
+}
+
+fn refuse(message: impl Into<String>) -> ParseError<Why> {
+    ParseError::custom(Why {
+        at: None,
+        message: message.into(),
+    })
+}
+
+/// Where `slice`, which is a part of `css`, starts.
+fn offset(css: &str, slice: &str) -> usize {
+    slice.as_ptr() as usize - css.as_ptr() as usize
+}
+
+/// The rest of `input` as written, without comments.
+fn text(input: &mut Parser<'_>) -> String {
+    let start = input.position();
+    let mut comments = Vec::new();
+    while let Ok(token) = input.next_including_whitespace_and_comments() {
+        if let Token::Comment(comment) = token {
+            comments.push(format!("/*{comment}*/"));
         }
+    }
+    let mut text = input.slice_from(start).to_string();
+    for comment in comments {
+        text = text.replacen(&comment, " ", 1);
+    }
+    text.trim().to_string()
+}
+
+/// Reads the rules of a file.
+struct Top<'a> {
+    sheet: &'a mut Sheet,
+    css: &'a str,
+}
+
+impl<'i> QualifiedRuleParser<'i> for Top<'_> {
+    type Prelude = (String, State);
+    type QualifiedRule = ();
+    type Error = Why;
+
+    fn parse_prelude(&mut self, input: &mut Parser<'i>) -> Result<Self::Prelude, ParseError<Why>> {
+        let (name, state) = selector(&text(input)).map_err(refuse)?;
+        Ok((name, state))
+    }
+
+    fn parse_block(
+        &mut self,
+        (name, state): Self::Prelude,
+        _: &ParserState,
+        input: &mut Parser<'i>,
+    ) -> Result<(), ParseError<Why>> {
+        let mut body = Body {
+            rule: self.sheet.rules.entry(name).or_default(),
+            state,
+        };
+        for result in RuleBodyParser::new(input, &mut body) {
+            let Err((error, slice, _)) = result else {
+                continue;
+            };
+            let message = match error.kind {
+                ParseErrorKind::Custom(why) => why.message,
+                ParseErrorKind::Basic(_) if slice.contains('{') => "rules cannot be nested".into(),
+                ParseErrorKind::Basic(_) => format!(
+                    "`{}` needs a `:`, as in `padding: 8px`",
+                    slice.trim_end_matches(';').trim()
+                ),
+            };
+            return Err(ParseError::custom(Why {
+                at: Some(offset(self.css, slice)),
+                message,
+            }));
+        }
+        Ok(())
+    }
+}
+
+impl<'i> AtRuleParser<'i> for Top<'_> {
+    type Prelude = ();
+    type AtRule = ();
+    type Error = Why;
+
+    fn parse_prelude(
+        &mut self,
+        _: CowRcStr<'i>,
+        _: &mut Parser<'i>,
+    ) -> Result<(), ParseError<Why>> {
+        Err(refuse(
+            "`@media`, `@import` and other at-rules are not supported",
+        ))
+    }
+}
+
+/// Reads what is between the braces of one rule.
+struct Body<'a> {
+    rule: &'a mut Rule,
+    state: State,
+}
+
+impl<'i> DeclarationParser<'i> for Body<'_> {
+    type Declaration = ();
+    type Error = Why;
+
+    fn parse_value(
+        &mut self,
+        property: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+        _: &ParserState,
+    ) -> Result<(), ParseError<Why>> {
+        declare(&property, &text(input), self.state, self.rule).map_err(refuse)
+    }
+}
+
+impl<'i> AtRuleParser<'i> for Body<'_> {
+    type Prelude = ();
+    type AtRule = ();
+    type Error = Why;
+
+    // `@apply` is done here, where an error can still carry a message.
+    fn parse_prelude(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+    ) -> Result<(), ParseError<Why>> {
+        if &*name != "apply" {
+            return Err(refuse("only `@apply` is supported"));
+        }
+        for class in text(input).split_whitespace() {
+            apply_name(class, self.state, self.rule).map_err(refuse)?;
+        }
+        Ok(())
+    }
+
+    fn rule_without_block(&mut self, (): (), _: &ParserState) -> Result<(), ()> {
+        Ok(())
+    }
+}
+
+impl<'i> QualifiedRuleParser<'i> for Body<'_> {
+    type Prelude = ();
+    type QualifiedRule = ();
+    type Error = Why;
+}
+
+impl<'i> RuleBodyItemParser<'i, (), Why> for Body<'_> {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        false
     }
 }
 
@@ -107,7 +249,7 @@ enum State {
 }
 
 /// `.name`, `.name:hover` or `.name:active`.
-fn selector(text: &str) -> Result<(&str, State), String> {
+fn selector(text: &str) -> Result<(String, State), String> {
     let wrong = || {
         format!(
             "`{text}` is not supported: a selector is one class, such as `.card` or `.card:hover`"
@@ -133,46 +275,11 @@ fn selector(text: &str) -> Result<(&str, State), String> {
             "`.{name}` is a built-in class; choose another name"
         ));
     }
-    Ok((name, state))
+    Ok((name.to_string(), state))
 }
 
-/// The declarations between `from` and `to`.
-fn body(
-    css: &str,
-    from: usize,
-    to: usize,
-    state: State,
-    rule: &mut Rule,
-) -> Result<(), CompileError> {
-    let mut start = from;
-    for piece in css[from..to].split(';') {
-        let at = start;
-        start += piece.len() + 1;
-        let text = skip(piece, 0);
-        let declaration = piece[text..].trim_end();
-        if declaration.is_empty() {
-            continue;
-        }
-        let offset = at + text;
-        declare(declaration, state, rule).map_err(|why| CompileError::at(css, offset, why))?;
-    }
-    Ok(())
-}
-
-fn declare(declaration: &str, state: State, rule: &mut Rule) -> Result<(), String> {
-    if let Some(names) = declaration.strip_prefix("@apply") {
-        for name in names.split_whitespace() {
-            apply_name(name, state, rule)?;
-        }
-        return Ok(());
-    }
-    if declaration.starts_with('@') {
-        return Err("only `@apply` is supported".into());
-    }
-    let (property, value) = declaration
-        .split_once(':')
-        .ok_or_else(|| format!("`{declaration}` needs a `:`, as in `padding: 8px`"))?;
-    let (property, value) = (property.trim(), value.trim());
+/// One `property: value`.
+fn declare(property: &str, value: &str, state: State, rule: &mut Rule) -> Result<(), String> {
     if value.contains("!important") {
         return Err("`!important` is not supported".into());
     }

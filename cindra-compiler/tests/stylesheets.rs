@@ -202,6 +202,19 @@ fn an_unknown_class_in_the_page_is_still_an_error() {
 }
 
 #[test]
+fn braces_in_comments_do_not_end_a_rule() {
+    let page = screen(
+        "comments",
+        &format!(r#"{LINK}<div class="a"></div>"#),
+        "/* } */ .a /* { */ { /* } */ width: 10px /* ; */; @apply h-8 /* } */; }",
+    );
+    let module = compile_file(&page, &NoState::table()).unwrap().module;
+    let base = &module.styles[0].base;
+    assert!(base.contains(&Decl::Width(Length::Px(10.0))));
+    assert!(base.contains(&Decl::Height(Length::Px(32.0))));
+}
+
+#[test]
 fn half_written_sheets_never_panic() {
     let whole = ".card { width: 64px; padding: 4px 8px; @apply bg-blue-600; }\n.card:hover { background: #fff; }";
     for end in (0..whole.len()).filter(|&end| whole.is_char_boundary(end)) {
