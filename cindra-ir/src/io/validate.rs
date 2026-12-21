@@ -9,7 +9,6 @@
 //! numbers inside styles. The field table is the app's own, so it is trusted.
 
 use std::collections::HashSet;
-use std::fmt;
 
 use crate::*;
 
@@ -25,7 +24,8 @@ const MAX_EXPR_COST: u32 = 1_024;
 const MAX_LOCALS: u32 = 64;
 
 /// Why a module was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid IR module: {self:?}")]
 pub enum ValidateError {
     Schema,
     TooLarge,
@@ -46,14 +46,6 @@ pub enum ValidateError {
     NotAnInput(NodeIdx),
     NotAssignable(ExprIdx),
 }
-
-impl fmt::Display for ValidateError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid IR module: {self:?}")
-    }
-}
-
-impl std::error::Error for ValidateError {}
 
 /// A set of loop variables: bit `n` stands for `LocalIdx(n)`.
 type Locals = u64;
@@ -223,7 +215,7 @@ impl IrModule {
         if !matches!(
             self.nodes[node.0 as usize].content,
             Content::Element {
-                kind: NodeKind::TextInput,
+                kind: NodeKind::TextInput | NodeKind::Checkbox,
                 ..
             }
         ) {

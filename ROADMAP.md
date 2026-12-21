@@ -7,7 +7,7 @@ No dates, and the order can change.
 - [x] Style sheets and CSS variables
 - [x] Borders and font weights
 - [x] Display scaling
-- [ ] Checkbox
+- [x] Checkbox
 
 ## Next
 

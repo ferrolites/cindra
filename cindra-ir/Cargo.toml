@@ -14,3 +14,4 @@ readme = "../README.md"
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 bitflags = "2"
+thiserror = { workspace = true }

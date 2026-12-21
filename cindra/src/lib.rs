@@ -1,7 +1,17 @@
-//! Native apps from HTML and a plain Rust struct. This is the crate apps depend on.
-//! See `examples/todo/`.
+//! Native desktop apps in Rust, with the UI written in HTML.
 //!
+//! The screen is an HTML file:
+//!
+//! ```html
+//! <main class="flex flex-col gap-3 p-4">
+//!   <span x-text="count"></span>
+//!   <button class="h-8 rounded bg-blue-600" @click="add(1)">Add</button>
+//! </main>
 //! ```
+//!
+//! The state is a struct, and `main` opens a window on both:
+//!
+//! ```ignore
 //! use cindra::prelude::*;
 //!
 //! #[derive(UiState, Default)]
@@ -11,21 +21,119 @@
 //!
 //! #[ui_actions]
 //! impl App {
-//!     fn add(&mut self) {
-//!         self.count += 1;
+//!     fn add(&mut self, by: u32) {
+//!         self.count += by;
 //!     }
 //! }
 //!
-//! let table = <App as UiState>::table();
-//! assert_eq!(table.actions[0].name, "add");
+//! fn main() -> cindra::Result {
+//!     cindra::window("Counter").run(App::default(), ui!("ui/index.html"))
+//! }
 //! ```
+//!
+//! | To | Use |
+//! | --- | --- |
+//! | Show a struct's fields in HTML | [`derive@UiState`] |
+//! | Call methods from HTML | [`macro@ui_actions`] |
+//! | Load a screen | [`ui!`] |
+//! | Open a window | [`window`] |
+//! | Keep long lists fast | [`Tracked`] |
+//!
+//! What can be written in the HTML and CSS is listed in the
+//! [markup reference](https://github.com/ferrolites/cindra/blob/main/skills/cindra/references/markup.md).
+
+#![warn(missing_docs)]
 
 mod app;
 #[cfg(debug_assertions)]
 mod watch;
 
 pub use app::{UiSource, Window, window};
-pub use cindra_macros::{ui, ui_actions};
+
+/// Makes a struct's fields readable from HTML.
+///
+/// Fields can be numbers, `bool`, `String`, `Option`, `Vec`, [`Tracked`] and other
+/// structs that derive `UiState`. Hide anything else with `#[ui(skip)]`.
+///
+/// ```
+/// use cindra::prelude::*;
+///
+/// #[derive(UiState)]
+/// struct User {
+///     name: String,
+/// }
+///
+/// #[derive(UiState)]
+/// struct App {
+///     users: Vec<User>,
+///     selected: Option<u32>,
+///     #[ui(skip)]
+///     started: std::time::Instant,
+/// }
+///
+/// // The app struct, the one given to `run`, also needs this, even if empty.
+/// #[ui_actions]
+/// impl App {}
+/// ```
+///
+/// ```html
+/// <template x-for="(user, i) in users" :key="i">
+///   <span x-text="user.name"></span>
+/// </template>
+/// ```
+#[doc(inline)]
+pub use cindra_macros::UiState;
+
+/// Makes the methods of an `impl` block callable from HTML.
+///
+/// Each method takes `&mut self` and owned numbers, `bool`s or `String`s, and
+/// returns nothing. Put other methods in a separate `impl` block.
+///
+/// ```
+/// use cindra::prelude::*;
+///
+/// #[derive(UiState)]
+/// struct App {
+///     names: Vec<String>,
+/// }
+///
+/// #[ui_actions]
+/// impl App {
+///     fn remove(&mut self, index: u32) {
+///         self.names.remove(index as usize);
+///     }
+/// }
+/// ```
+///
+/// ```html
+/// <template x-for="(name, i) in names" :key="i">
+///   <button @click="remove(i)">Remove</button>
+/// </template>
+/// ```
+#[doc(inline)]
+pub use cindra_macros::ui_actions;
+
+/// A screen from an HTML file, to give to [`Window::run`].
+///
+/// The path starts from the folder with `Cargo.toml`. The file and its style sheets
+/// are checked against your state while the app is built, and a mistake is a build
+/// error. The state is read from the crate's source files, so declare it there.
+///
+/// Debug builds reload the HTML and CSS when you save them. Changes to Rust code
+/// need a restart. Release builds only contain the compiled screen.
+///
+/// ```ignore
+/// cindra::window("Notes").run(App::default(), ui!("ui/index.html"))
+/// ```
+#[doc(inline)]
+pub use cindra_macros::ui;
+
+#[doc(inline)]
+pub use cindra_runtime::reflect::Tracked;
+/// The trait that [`derive@UiState`] implements. You do not need to write it by hand.
+pub use cindra_runtime::state::UiState;
+
+/// The runtime underneath. Apps rarely need it.
 pub use cindra_runtime as runtime;
 
 /// What running an app can fail with.
@@ -33,9 +141,5 @@ pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// What an app's source file usually needs.
 pub mod prelude {
-    /// The derive and the trait it provides share a name.
-    pub use cindra_macros::UiState;
-    pub use cindra_macros::{ui, ui_actions};
-    pub use cindra_runtime::reflect::Tracked;
-    pub use cindra_runtime::state::UiState;
+    pub use crate::{Tracked, UiState, ui, ui_actions};
 }

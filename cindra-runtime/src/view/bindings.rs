@@ -407,6 +407,12 @@ impl Live {
             (_, Err(error)) => update.errors.push(error),
             // For an input this does nothing when it already shows the value, as
             // it does after the user typed it, so the caret stays put.
+            (Target::Model, Ok(value)) if self.tree.node(node).kind == NodeKind::Checkbox => {
+                match as_bool(&value) {
+                    Ok(on) => self.tree.set_text(node, if on { CHECK_MARK } else { "" }),
+                    Err(error) => update.errors.push(error),
+                }
+            }
             (Target::Text | Target::Model, Ok(value)) => {
                 self.tree.set_text(node, &value.to_string());
             }
@@ -460,6 +466,9 @@ impl Live {
         self.tree.set_text_style(tree_node, resolved.text);
     }
 }
+
+/// What a checkbox shows while its field is true.
+pub(crate) const CHECK_MARK: &str = "✓";
 
 /// Rows kept above and below the ones in view, so a short scroll shows rows that
 /// are already there.

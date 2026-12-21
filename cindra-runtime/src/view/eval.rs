@@ -6,27 +6,37 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::fmt;
 
 use cindra_ir::{BinOp, Expr, ExprIdx, FieldIdx, Literal, LocalIdx, Root, Step};
 
 use crate::state::{StateError, StateStep, UiState, Value};
 
 /// Why an expression had no value.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EvalError {
+    #[error("expected {expected}, found {found}")]
     Type {
         expected: &'static str,
         found: &'static str,
     },
+    #[error("number too large")]
     Overflow,
+    #[error("{0} is not supported yet")]
     Unsupported(&'static str),
+    #[error("expression refers to a missing entry")]
     BadIndex,
+    // `StateError` has no `Display`, so its `Debug` form is shown.
+    #[error("the app could not answer: {0:?}")]
     State(StateError),
+    #[error("a loop variable was used outside its loop")]
     NoLoop,
+    #[error("x-for needs a list from the app")]
     NotAList,
+    #[error("two rows have the same key")]
     DuplicateKey,
+    #[error("a row key must be an integer or text")]
     BadKey,
+    #[error("x-model needs a field of the app")]
     NotAssignable,
 }
 
@@ -87,25 +97,6 @@ impl Scope for RowScope<'_> {
         }
     }
 }
-
-impl fmt::Display for EvalError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Type { expected, found } => write!(f, "expected {expected}, found {found}"),
-            Self::Overflow => write!(f, "number too large"),
-            Self::Unsupported(what) => write!(f, "{what} is not supported yet"),
-            Self::BadIndex => write!(f, "expression refers to a missing entry"),
-            Self::State(error) => write!(f, "the app could not answer: {error:?}"),
-            Self::NoLoop => write!(f, "a loop variable was used outside its loop"),
-            Self::NotAList => write!(f, "x-for needs a list from the app"),
-            Self::DuplicateKey => write!(f, "two rows have the same key"),
-            Self::BadKey => write!(f, "a row key must be an integer or text"),
-            Self::NotAssignable => write!(f, "x-model needs a field of the app"),
-        }
-    }
-}
-
-impl std::error::Error for EvalError {}
 
 /// The value of expression `at`, read from `state`.
 pub fn eval<'a, S: UiState>(

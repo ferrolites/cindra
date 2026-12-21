@@ -1,7 +1,5 @@
 //! Describing a window, and what can go wrong opening one.
 
-use std::fmt;
-
 /// How the window should look when it opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowConfig {
@@ -43,24 +41,15 @@ impl Default for WindowConfig {
 }
 
 /// The operating system refused something. The text comes from the system.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlatformError {
+    #[error("event loop failed: {0}")]
     EventLoop(String),
+    #[error("could not create the window: {0}")]
     Window(String),
+    #[error("could not set up drawing: {0}")]
     Surface(String),
 }
-
-impl fmt::Display for PlatformError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EventLoop(why) => write!(f, "event loop failed: {why}"),
-            Self::Window(why) => write!(f, "could not create the window: {why}"),
-            Self::Surface(why) => write!(f, "could not set up drawing: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for PlatformError {}
 
 #[cfg(test)]
 mod tests {

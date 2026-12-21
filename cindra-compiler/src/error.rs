@@ -1,10 +1,10 @@
 //! What the compiler says when it cannot compile.
 
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Why a file did not compile, and where.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{line}:{column}: {message}")]
 pub struct CompileError {
     /// The file the position is in, when it is not the one being compiled: a style
     /// sheet, for instance.
@@ -59,11 +59,3 @@ impl CompileError {
         format!("{}:{self}", file.display())
     }
 }
-
-impl fmt::Display for CompileError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.line, self.column, self.message)
-    }
-}
-
-impl std::error::Error for CompileError {}

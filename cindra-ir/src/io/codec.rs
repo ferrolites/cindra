@@ -7,8 +7,6 @@
 //! Decoding checks the format only. It does not check that the module's indices
 //! make sense.
 
-use std::fmt;
-
 use crate::IrModule;
 
 /// Marks a file as Cindra IR.
@@ -18,26 +16,15 @@ const MAGIC: [u8; 4] = *b"CNDR";
 const VERSION: u16 = 2;
 
 /// Why some bytes could not be decoded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
+    #[error("not a Cindra IR file")]
     NotIr,
+    #[error("IR version {0}, but this build reads {VERSION}")]
     Version(u16),
+    #[error("the IR data is damaged or incomplete")]
     Corrupt,
 }
-
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotIr => write!(f, "not a Cindra IR file"),
-            Self::Version(found) => {
-                write!(f, "IR version {found}, but this build reads {VERSION}")
-            }
-            Self::Corrupt => write!(f, "the IR data is damaged or incomplete"),
-        }
-    }
-}
-
-impl std::error::Error for DecodeError {}
 
 impl IrModule {
     /// The module as bytes, header included.

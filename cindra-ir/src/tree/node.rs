@@ -24,6 +24,8 @@ pub enum NodeKind {
     Text,
     TextInput,
     Scroll,
+    /// `<input type="checkbox">`: a click flips the `bool` its `x-model` names.
+    Checkbox,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

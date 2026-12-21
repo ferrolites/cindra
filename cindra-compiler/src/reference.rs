@@ -44,7 +44,8 @@ pub fn reference() -> String {
     section(
         "ELEMENTS",
         &format!(
-            "{}\ninput (single line; type=\"text\" or none)\ntemplate (only with x-if or x-for)\n\
+            "{}\ninput (single line; type=\"text\" or none)\n\
+             input type=\"checkbox\" (x-model a bool; a click flips it)\ntemplate (only with x-if or x-for)\n\
              An element holds text or elements, not both. Put text in a <span>.",
             ELEMENTS.join(" ")
         ),
@@ -55,7 +56,8 @@ pub fn reference() -> String {
         "class, id\n\
          x-text=\"expr\"       text of an empty element\n\
          x-show=\"expr\"       keep the element, hide it while false\n\
-         x-model=\"field\"     on <input>: a text field (String), written as you type\n\
+         x-model=\"field\"     on <input>: a text field (String), written as you type,\n\
+         \x20                   or on a checkbox a bool field\n\
          :class=\"{ 'classes': expr }\"   classes that apply while expr is true\n\
          @click=\"action(args)\"   call a method of the app\n\
          <template x-if=\"expr\">   mount its contents while expr is true\n\

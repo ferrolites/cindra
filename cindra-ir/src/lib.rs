@@ -1,4 +1,5 @@
-//! Flat IR types shared by the compiler and the runtime.
+//! Flat IR types shared by the compiler and the runtime. Apps use the `cindra`
+//! crate instead.
 //!
 //! [`tree`], [`schema`] and [`logic`] hold the types. [`io`] encodes and validates
 //! them.

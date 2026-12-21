@@ -241,6 +241,15 @@ impl UiField for bool {
         leaf(steps, Value::Bool(*self))
     }
 
+    /// A checkbox's `x-model` writes here.
+    fn set(&mut self, steps: &[StateStep], value: Value<'static>) -> Result<(), StateError> {
+        if !steps.is_empty() {
+            return Err(StateError::NoSuchField);
+        }
+        *self = bool::from_value(&value)?;
+        Ok(())
+    }
+
     fn fingerprint(&self, hasher: &mut DefaultHasher) {
         self.hash(hasher);
     }
@@ -356,7 +365,31 @@ fn next_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
-/// A value marked as changed whenever it is borrowed mutably.
+/// Wraps a large field, usually a long list, so that changes to it are cheap to
+/// notice.
+///
+/// After each event Cindra works out which fields changed. For a plain field it
+/// reads the whole value, which is slow for thousands of items. `Tracked` records
+/// that it was changed instead.
+///
+/// Use it like the value inside:
+///
+/// ```
+/// use cindra_runtime::reflect::Tracked;
+///
+/// let mut todos: Tracked<Vec<String>> = Tracked::default();
+/// todos.push("Write docs".into());
+/// assert_eq!(todos.len(), 1);
+///
+/// // Replacing it all:
+/// todos = Tracked::new(vec!["Ship".into()]);
+/// assert_eq!(todos[0], "Ship");
+/// ```
+///
+/// In HTML it is also the value inside: `x-for="todo in todos"`.
+///
+/// Any mutable borrow counts as a change, even if nothing is modified. Read with
+/// `iter()` rather than `iter_mut()` when you are only looking.
 #[derive(Clone, Debug)]
 pub struct Tracked<T> {
     value: T,

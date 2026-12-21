@@ -585,8 +585,9 @@ fn spec(
         kind,
         style: resolved.layout,
         paint: resolved.paint,
-        // An input takes the pointer even with nothing bound to a click.
-        interactive: interactive[position] || kind == NodeKind::TextInput,
+        // An input or checkbox takes the pointer even with nothing bound to a click.
+        interactive: interactive[position]
+            || matches!(kind, NodeKind::TextInput | NodeKind::Checkbox),
         payload: 0,
         // A node whose text comes from a binding starts with empty text, so it
         // already has its style when the binding gives it something to show.

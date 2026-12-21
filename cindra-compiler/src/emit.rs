@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use cindra_ir::{
     Action, ActionIdx, Binding, Color, Content, Decl, Event, EventBinding, FieldTable,
-    FlexDirection, IrModule, IrNode, Length, LocalIdx, NodeIdx, NodeKey, NodeKind, State, StrIdx,
-    Style, StyleIdx, Target, Type,
+    FlexDirection, IrModule, IrNode, Length, LocalIdx, NodeIdx, NodeKey, NodeKind, Side, State,
+    StrIdx, Style, StyleIdx, Target, Type,
 };
 
 use crate::CompileError;
@@ -24,6 +24,17 @@ pub(crate) const ELEMENTS: [&str; 18] = [
 
 /// Width an input has when no class gives one, as it has no content to size it.
 const INPUT_WIDTH: f32 = 200.0;
+
+/// Side of a checkbox when no class gives one.
+const CHECKBOX_SIZE: f32 = 18.0;
+
+/// The controls that get a look of their own before any class.
+#[derive(Clone, Copy)]
+enum Control {
+    None,
+    Text,
+    Checkbox,
+}
 
 /// What a child takes from its parents unless it says otherwise.
 #[derive(Clone, Copy, Default)]
@@ -90,6 +101,7 @@ impl Emitter<'_> {
             return self.template(element, parent, path, inherited);
         }
         let is_input = element.name == "input";
+        let is_checkbox = is_input && element.attribute("type") == Some("checkbox");
         if !is_input && !ELEMENTS.contains(&element.name.as_str()) {
             let message = format!("unsupported element <{}>", element.name);
             return Err(self.error(element, message));
@@ -115,6 +127,7 @@ impl Emitter<'_> {
             ));
         }
         let kind = match (is_input, classes.scrolls) {
+            (true, _) if is_checkbox => NodeKind::Checkbox,
             (true, _) => NodeKind::TextInput,
             (false, true) => NodeKind::Scroll,
             (false, false) => NodeKind::Box,
@@ -142,7 +155,12 @@ impl Emitter<'_> {
         }
         let text = (!element.text.is_empty()).then(|| self.string(&element.text));
         let shows_text = text.is_some() || bound_text || is_input;
-        let style = self.style(element, classes, inherited, shows_text, is_input)?;
+        let control = match kind {
+            NodeKind::TextInput => Control::Text,
+            NodeKind::Checkbox => Control::Checkbox,
+            _ => Control::None,
+        };
+        let style = self.style(element, classes, inherited, shows_text, control)?;
 
         let here = NodeIdx(self.module.nodes.len() as u32);
         self.module.nodes.push(IrNode {
@@ -172,7 +190,9 @@ impl Emitter<'_> {
                     format!("modifiers are not supported yet: `{n}`")
                 }
                 "type" if element.name == "button" && value == "button" => continue,
-                "type" if element.name == "input" && value == "text" => continue,
+                "type" if element.name == "input" && (value == "text" || value == "checkbox") => {
+                    continue;
+                }
                 "type" => format!("`type=\"{value}\"` is not supported"),
                 "style" => "inline styles are not supported; use classes".to_string(),
                 n if n.starts_with("x-") || n.starts_with(':') || n.starts_with('@') => {
@@ -221,10 +241,15 @@ impl Emitter<'_> {
                     self.bind(node, Target::Show, expr);
                 }
                 "x-model" => {
-                    // The runtime writes what was typed, which is text.
+                    // A text input writes what was typed; a checkbox writes a bool.
+                    let ty = if element.attribute("type") == Some("checkbox") {
+                        Type::Bool
+                    } else {
+                        Type::Str
+                    };
                     let expr = self
                         .parser(element, value)?
-                        .whole_of(&Type::Str, "`x-model`")
+                        .whole_of(&ty, "`x-model`")
                         .map_err(fail)?;
                     if !matches!(
                         self.module.exprs[expr.0 as usize],
@@ -440,8 +465,9 @@ impl Emitter<'_> {
         classes: Classes,
         inherited: Inherited,
         shows_text: bool,
-        is_input: bool,
+        control: Control,
     ) -> Result<StyleIdx, CompileError> {
+        let own_font_size = classes.font_size;
         let mut base = Vec::new();
         // A block stacks its children; `flex` puts them in a row unless told
         // otherwise.
@@ -453,8 +479,19 @@ impl Emitter<'_> {
         if direction == FlexDirection::Column && !element.children.is_empty() {
             base.push(Decl::FlexDirection(FlexDirection::Column));
         }
-        if is_input {
-            base.push(Decl::Width(Length::Px(INPUT_WIDTH)));
+        match control {
+            Control::Text => base.push(Decl::Width(Length::Px(INPUT_WIDTH))),
+            // A box with a border, sized for its mark. Classes come after, so
+            // they can change any of it.
+            Control::Checkbox => base.extend([
+                Decl::Width(Length::Px(CHECKBOX_SIZE)),
+                Decl::Height(Length::Px(CHECKBOX_SIZE)),
+                Decl::BorderWidth(1.0),
+                Decl::Radius(3.0),
+                Decl::Padding(Side::Left, 3.0),
+                Decl::FontSize(12.0),
+            ]),
+            Control::None => {}
         }
         let has_background = classes
             .base
@@ -469,7 +506,12 @@ impl Emitter<'_> {
         base.extend(classes.base);
         if shows_text {
             base.extend(inherited.text_color.map(Decl::TextColor));
-            base.extend(inherited.font_size.map(Decl::FontSize));
+            // A checkbox keeps the size of its mark unless its own class says.
+            let font_size = match control {
+                Control::Checkbox => own_font_size,
+                _ => inherited.font_size,
+            };
+            base.extend(font_size.map(Decl::FontSize));
             base.extend(inherited.font_weight.map(Decl::FontWeight));
         }
 

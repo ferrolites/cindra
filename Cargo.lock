@@ -291,6 +291,7 @@ dependencies = [
  "html5gum",
  "proc-macro2",
  "syn 2.0.119",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -300,6 +301,7 @@ dependencies = [
  "bitflags 2.13.2",
  "postcard",
  "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -323,6 +325,7 @@ dependencies = [
  "png",
  "softbuffer",
  "taffy",
+ "thiserror 2.0.21",
  "vello_cpu",
  "windows-sys 0.61.2",
  "winit",

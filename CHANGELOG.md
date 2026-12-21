@@ -18,6 +18,8 @@ any release may break the API.
   CSS `border`, `border-width` and `border-color`.
 - Font weights: `font-light` to `font-bold` and `font-weight`.
 - `text-4xl` and `text-5xl`.
+- Checkboxes: `<input type="checkbox" x-model="field">` shows a `bool` field and
+  a click flips it, before any `@click` action runs. Classes can restyle the box.
 - Display scaling, with `View::set_scale` and `Headless::set_scale`.
 - The agent skill covers starting a project and has a starter theme.
 
@@ -30,7 +32,7 @@ any release may break the API.
 
 - Window and layout sizes are logical pixels, so a screen looks the same size on a
   150% display as on a 100% one.
-- IR version 2. `Decl` has `BorderWidth`, `BorderColor` and `FontWeight`.
+- IR version 2. `NodeKind` has `Checkbox`. `Decl` has `BorderWidth`, `BorderColor` and `FontWeight`.
 - `PaintStyle` has `border_width` and `border`, and `TextStyle` has `weight`.
 - `CompileError` has a `file` field, set when the error is in a style sheet.
 

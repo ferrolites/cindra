@@ -17,8 +17,6 @@ mod mount;
 mod retain;
 pub(crate) mod style;
 
-use std::fmt;
-
 use cindra_ir::{Action, ActionIdx, Event, FieldIdx, IrModule, NodeKey, Target, ValidateError};
 use vello_cpu::Resources;
 
@@ -29,7 +27,7 @@ use retain::Retained;
 
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
-use crate::ui::{Edit, IRect, Node, NodeId};
+use crate::ui::{Edit, IRect, Node, NodeId, NodeKind};
 
 /// How many times a frame may lay out again because the rows in view changed.
 /// It settles after two or three; this only stops a layout that never does.
@@ -109,24 +107,15 @@ pub enum ClipboardRequest {
 }
 
 /// Why a module could not be put on screen.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MountError {
+    #[error("{0}")]
     Invalid(ValidateError),
+    #[error("{0} is not supported yet")]
     Unsupported(&'static str),
+    #[error("a binding failed: {0}")]
     Eval(EvalError),
 }
-
-impl fmt::Display for MountError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(error) => write!(f, "{error}"),
-            Self::Unsupported(what) => write!(f, "{what} is not supported yet"),
-            Self::Eval(error) => write!(f, "a binding failed: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for MountError {}
 
 /// Every top-level field's fingerprint, in order.
 fn fingerprints<S: UiState>(state: &S, count: usize) -> Vec<Option<u64>> {
@@ -521,8 +510,38 @@ impl<S: UiState> View<S> {
         self.live.react(&self.state, &changed, update);
     }
 
+    /// Flips the `bool` a checkbox's `x-model` names.
+    fn toggle(&mut self, clicked: NodeId, update: &mut Update) {
+        let occ = self.live.tree.node(clicked).payload as usize;
+        let node = self.live.occ(occ).node;
+        let model = self.live.node_bindings[node]
+            .iter()
+            .map(|&binding| self.live.module.bindings[binding])
+            .find(|binding| binding.target == Target::Model);
+        let Some(model) = model else {
+            return;
+        };
+        let scope = self.live.scope(Some(occ));
+        let exprs = &self.live.module.exprs;
+        let written = eval::eval(exprs, &self.state, &scope, model.expr)
+            .and_then(|value| bindings::as_bool(&value).map(|on| !on))
+            .and_then(|flipped| {
+                let (field, steps) = eval::place_of(exprs, &self.state, &scope, model.expr)?;
+                self.state
+                    .set(field, &steps, Value::Bool(flipped))
+                    .map_err(EvalError::State)
+            });
+        if let Err(error) = written {
+            update.errors.push(error);
+        }
+    }
+
     /// Runs the actions bound to a click on `clicked`, then what they changed.
+    /// A checkbox flips its field first, so its actions see the new value.
     fn click(&mut self, clicked: NodeId, update: &mut Update) {
+        if self.live.tree.node(clicked).kind == NodeKind::Checkbox {
+            self.toggle(clicked, update);
+        }
         // The tree node says which occurrence of which module node it is, so a
         // click on a row works out its arguments from that row.
         let occ = self.live.tree.node(clicked).payload as usize;

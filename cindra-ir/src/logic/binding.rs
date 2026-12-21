@@ -23,6 +23,6 @@ pub enum Target {
     Show,
     Class(StyleIdx),
     /// `x-model`: a text input shows the value, and what is typed is written
-    /// back. The expression must be a path, since it names the place to write.
+    /// back. A checkbox shows a `bool` and a click writes its opposite. The expression must be a path, since it names the place to write.
     Model,
 }

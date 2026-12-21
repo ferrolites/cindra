@@ -11,6 +11,7 @@ compile error. Close every tag: `<div></div>`, never `<div />`.
 ELEMENTS
 main div section article header footer nav aside h1 h2 h3 h4 p span button label ul li
 input (single line; type="text" or none)
+input type="checkbox" (x-model a bool; a click flips it)
 template (only with x-if or x-for)
 An element holds text or elements, not both. Put text in a <span>.
 
@@ -18,7 +19,8 @@ ATTRIBUTES
 class, id
 x-text="expr"       text of an empty element
 x-show="expr"       keep the element, hide it while false
-x-model="field"     on <input>: a text field (String), written as you type
+x-model="field"     on <input>: a text field (String), written as you type,
+                    or on a checkbox a bool field
 :class="{ 'classes': expr }"   classes that apply while expr is true
 @click="action(args)"   call a method of the app
 <template x-if="expr">   mount its contents while expr is true

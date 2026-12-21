@@ -1,4 +1,5 @@
-//! `#[derive(UiState)]`, `#[ui_actions]` and `ui!`.
+//! `#[derive(UiState)]`, `#[ui_actions]` and `ui!`. Apps use these through the
+//! `cindra` crate, where they are documented.
 //!
 //! The generated code names `::cindra`. The behaviour lives in
 //! `cindra_runtime::reflect`.
@@ -14,9 +15,6 @@ use syn::{
     parse_macro_input,
 };
 
-/// The screen in an HTML file, compiled while the app is built:
-/// `ui!("ui/index.html")`. The path is relative to the folder with `Cargo.toml`.
-/// See `cindra::window`.
 #[proc_macro]
 pub fn ui(input: TokenStream) -> TokenStream {
     let markup = parse_macro_input!(input as syn::LitStr);
@@ -26,8 +24,6 @@ pub fn ui(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Makes a struct readable from markup. `#[ui(skip)]` hides a field.
-/// The app struct also needs an [`macro@ui_actions`] block, even an empty one.
 #[proc_macro_derive(UiState, attributes(ui))]
 pub fn derive_ui_state(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -36,8 +32,6 @@ pub fn derive_ui_state(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Makes the methods of an `impl` block callable from markup. Each takes
-/// `&mut self` and owned numbers, booleans or `String`s, and returns nothing.
 #[proc_macro_attribute]
 pub fn ui_actions(arguments: TokenStream, input: TokenStream) -> TokenStream {
     if !arguments.is_empty() {

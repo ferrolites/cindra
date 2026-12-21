@@ -14,7 +14,7 @@ use cindra_runtime::view::View;
 
 use crate::Result;
 
-/// A screen, made by [`ui!`](crate::ui!).
+/// A screen, made by [`ui!`](macro@crate::ui).
 pub struct UiSource {
     /// The module compiled while the app was built.
     module: &'static [u8],
@@ -51,7 +51,14 @@ pub struct Window {
     dev_mode: bool,
 }
 
-/// A window with this title.
+/// A window with this title. Nothing opens until [`Window::run`].
+///
+/// ```ignore
+/// cindra::window("To-do")
+///     .size(420, 520)
+///     .min_size(320, 400)
+///     .run(App::default(), ui!("ui/index.html"))
+/// ```
 pub fn window(title: impl Into<String>) -> Window {
     Window {
         config: WindowConfig::new(title),
@@ -60,7 +67,8 @@ pub fn window(title: impl Into<String>) -> Window {
 }
 
 impl Window {
-    /// Sets the inner size in pixels.
+    /// Sets the starting size, inside the window frame. These are logical pixels,
+    /// which the display's scale multiplies. The default is 960 by 640.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.config = self.config.size(width, height);
         self

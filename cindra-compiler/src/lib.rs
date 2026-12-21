@@ -1,4 +1,5 @@
-//! Compiles Cindra's HTML subset into an [`IrModule`].
+//! Compiles Cindra's HTML subset into an [`IrModule`]. Apps use the `cindra` crate,
+//! which runs this for them.
 //!
 //! | File | Job |
 //! | --- | --- |
