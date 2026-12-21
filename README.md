@@ -15,7 +15,7 @@ No webview, no JavaScript, and no GPU context just to draw some buttons.
 </div>
 
 > [!WARNING]
-> Cindra is young. There is no accessibility support yet, and any release may break
+> Cindra is young, and any release may break
 > the API.
 
 ## Why

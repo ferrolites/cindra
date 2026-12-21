@@ -794,7 +794,9 @@ mod tests {
             ui.handle(Input::Wheel { dy: 16 });
 
             let rect = list(&ui);
-            let x = (rect.x0 + 10 + 8 + 160 + 8 + 30 + 8 + 4) as u32;
+            // In the remove button's left padding: its "x" starts 7 pixels in, and
+            // how wide that is depends on the system's font.
+            let x = (rect.x0 + 8 + 160 + 8 + 30 + 8 + 3) as u32;
             let remove = [0xdc, 0x26, 0x26];
             assert_eq!(ui.surface().rgb(x, rect.y0 as u32 + 3), remove);
             // Just above the list is the page, not the row that was scrolled past.
