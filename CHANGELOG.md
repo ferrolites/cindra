@@ -6,6 +6,8 @@ any release may break the API.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - Style sheets: `<link rel="stylesheet">` loads a `.css` file whose rules name a

@@ -77,10 +77,11 @@ fn main() -> cindra::Result {
 ## Try it
 
 ```sh
-cargo add cindra --git https://github.com/ferrolites/cindra
+cargo add cindra
 ```
 
-The version on crates.io (0.1.0) is older and has no style sheets.
+On Linux, building needs the fontconfig development files
+(`libfontconfig1-dev` on Debian and Ubuntu).
 
 Or run the example, then edit `cindra/examples/todo/todo.html` and save:
 

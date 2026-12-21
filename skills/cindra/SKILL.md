@@ -13,7 +13,7 @@ virtual DOM. The HTML is checked against the struct when the app is built.
 ```sh
 cargo new my-app
 cd my-app
-cargo add cindra --git https://github.com/ferrolites/cindra
+cargo add cindra
 ```
 
 Then write `ui/index.html`, `ui/style.css` and `src/main.rs` as below, and run
@@ -139,7 +139,7 @@ If the command is not found, install it. If it rejects something the reference
 allows, it is older than the app's `cindra`; install it again with `--force`:
 
 ```sh
-cargo install --git https://github.com/ferrolites/cindra cindra-cli
+cargo install cindra-cli
 ```
 
 1. Write or change the struct and the HTML.
