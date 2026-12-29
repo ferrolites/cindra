@@ -4,7 +4,11 @@ Notable changes to Cindra. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until 1.0,
 any release may break the API.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-29
+
+Live apps: draw your own graphics, update the screen from other threads, and build
+chats that follow the conversation. An app written for 0.2 should build unchanged,
+unless it names the `Window` type.
 
 ### Added
 
@@ -12,17 +16,16 @@ any release may break the API.
   the function that draws it, and `cindra::canvas` has the shapes, lines, text and
   colours. Only a drawing that came out different is painted. See the `chart`
   example.
-- `<canvas gpu id="...">` in markup: an area the app will draw on the GPU. It
-  compiles, but stays empty and logs an error until GPU drawing is built.
-- `Painter::set_layered`, which leaves a see-through hole for a GPU canvas.
 - `Handle` changes the app from any thread and updates the screen. `Window::run_with`
   gives it to the app as it is made. A burst of changes is laid out once.
 - `@keydown.enter="action()"` on a text input runs an action when Enter is pressed.
 - `x-stick="bottom"` on a scrolling element keeps it at its end as items arrive, unless
   the user has scrolled up. Its items may differ in height.
 - The `chat` example: replies that stream in from another thread.
-- `Headless::run_jobs`, for testing apps that use a `Handle`.
-- `Headless::canvas` and `Headless::reload` for tests.
+- `Headless::canvas`, `Headless::reload` and `Headless::run_jobs`, for tests.
+- `<canvas gpu id="...">` in markup, for drawing on the GPU later. For now it stays
+  empty and logs an error.
+- `Painter::set_layered`, which leaves a see-through hole for a GPU canvas.
 
 ### Fixed
 
@@ -30,11 +33,11 @@ any release may break the API.
 
 ### Changed
 
-- IR version 3. `NodeKind` has `Canvas` and `GpuCanvas`, and `Event` has `Enter`.
-  `NodeKind` also has `StickyScroll`.
 - `cindra::Window` has the app's type as a parameter, which `run` works out.
-- `Work` counts `canvases`.
 - `platform::run_reloadable` takes the `Jobs` that handles queue.
+- `Work` counts `canvases`.
+- IR version 3. `NodeKind` has `Canvas`, `GpuCanvas` and `StickyScroll`, and `Event`
+  has `Enter`.
 
 ## [0.2.0] - 2026-12-21
 
