@@ -332,7 +332,7 @@ impl<T: UiField> UiField for Vec<T> {
 
     fn len(&self, steps: &[StateStep]) -> Result<usize, StateError> {
         match steps {
-            [] => Ok(self.as_slice().len()),
+            [] => Ok(self.len()),
             [StateStep::Index(at), rest @ ..] => {
                 self.get(*at).ok_or(StateError::OutOfRange)?.len(rest)
             }
@@ -351,7 +351,7 @@ impl<T: UiField> UiField for Vec<T> {
     }
 
     fn fingerprint(&self, hasher: &mut DefaultHasher) {
-        self.as_slice().len().hash(hasher);
+        self.len().hash(hasher);
         for item in self {
             item.fingerprint(hasher);
         }
