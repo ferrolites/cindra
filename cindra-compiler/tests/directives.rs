@@ -65,6 +65,21 @@ fn the_form_writes_what_is_typed() {
 }
 
 #[test]
+fn a_canvas_goes_in_an_if_but_not_in_a_for() {
+    let table = Roster::table();
+    let canvas = r#"<canvas id="c"></canvas>"#;
+    let inside_if = format!(r#"<div><template x-if="selected == 1">{canvas}</template></div>"#);
+    compile(&inside_if, &table).unwrap_or_else(|error| panic!("{error}"));
+
+    // An `x-if` inside the loop does not hide the loop.
+    let inside_for = format!(
+        r#"<div><template x-for="p in people" :key="p.id"><div><template x-if="selected == 1">{canvas}</template></div></template></div>"#
+    );
+    let error = compile(&inside_for, &table).expect_err("refused");
+    assert!(error.to_string().contains("inside an `x-for`"), "{error}");
+}
+
+#[test]
 fn mistakes_in_directives_are_compile_errors() {
     let cases = [
         ("<p x-text=\"nmae\"></p>", "no field `nmae`"),

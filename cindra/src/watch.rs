@@ -12,6 +12,7 @@ use cindra_runtime::state::UiState;
 use cindra_runtime::view::View;
 
 use crate::Result;
+use crate::app::Canvases;
 
 /// How often the files are looked at. It bounds how long a save waits to be seen.
 const POLL: Duration = Duration::from_millis(40);
@@ -58,6 +59,7 @@ fn stamp(path: &Path) -> Stamp {
 pub(crate) fn run<S: UiState>(
     state: S,
     config: WindowConfig,
+    canvases: Canvases<S>,
     file: &'static str,
     built_in: IrModule,
 ) -> Result {
@@ -68,7 +70,10 @@ pub(crate) fn run<S: UiState>(
         None => (built_in, vec![path.clone()]),
     };
     let watched = Watched::new(files);
-    let view = View::new(module, state)?;
+    let mut view = View::new(module, state)?;
+    for (id, draw) in canvases {
+        view.set_canvas(&id, draw);
+    }
 
     eprintln!("cindra: dev mode, watching {file}");
     run_reloadable(view, config, move |reloader| {

@@ -45,7 +45,9 @@ pub fn reference() -> String {
         "ELEMENTS",
         &format!(
             "{}\ninput (single line; type=\"text\" or none)\n\
-             input type=\"checkbox\" (x-model a bool; a click flips it)\ntemplate (only with x-if or x-for)\n\
+             input type=\"checkbox\" (x-model a bool; a click flips it)\n\
+             canvas (the app draws it with Window::canvas; needs an id, is empty, 300 by 150\n\
+             \x20       unless sized, not in x-for. `<canvas gpu>` compiles but cannot run yet)\ntemplate (only with x-if or x-for)\n\
              An element holds text or elements, not both. Put text in a <span>.",
             ELEMENTS.join(" ")
         ),

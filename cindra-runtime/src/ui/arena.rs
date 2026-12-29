@@ -3,6 +3,7 @@
 
 use taffy::{AvailableSpace, Display, Size, Style, TaffyTree, compute_leaf_layout};
 
+use super::canvas::Drawing;
 use super::geometry::IRect;
 use super::text::{TextBlock, TextStyle, TextSystem};
 use super::{NodeId, NodeKey, NodeKind};
@@ -85,6 +86,8 @@ pub struct Node {
     pub scroll_max: i32,
     pub(crate) taffy: taffy::NodeId,
     pub(crate) text: Option<TextBlock>,
+    /// What the app last drew, for a canvas.
+    pub(crate) drawing: Option<Drawing>,
     shown_display: Display,
 }
 
@@ -172,6 +175,7 @@ impl Arena {
             scroll_max: 0,
             taffy: t,
             text,
+            drawing: None,
             shown_display,
         };
         if slot_index as usize == self.slots.len() {

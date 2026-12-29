@@ -45,6 +45,8 @@ pub enum ValidateError {
     LocalOutOfScope(ExprIdx),
     NotAnInput(NodeIdx),
     NotAssignable(ExprIdx),
+    /// A canvas with contents or text, or inside a `For`.
+    BadCanvas(NodeIdx),
 }
 
 /// A set of loop variables: bit `n` stands for `LocalIdx(n)`.
@@ -161,13 +163,20 @@ impl IrModule {
     /// inside each node.
     fn check_nodes(&self, needs: &[Locals]) -> Result<Vec<Locals>, ValidateError> {
         let mut scopes: Vec<Locals> = Vec::new();
-        for node in &self.nodes {
+        for (position, node) in self.nodes.iter().enumerate() {
             self.check_style(node.style)?;
             // `check_tree` has shown that a parent comes earlier.
             let outer = node.parent.map_or(0, |p| scopes[p.0 as usize]);
             let mut inner = outer;
             match node.content {
-                Content::Element { text, .. } => {
+                Content::Element { kind, text } => {
+                    // Every `For` adds a loop variable, so a scope that has any
+                    // is inside one.
+                    let is_leaf = node.end.0 as usize == position + 1;
+                    let is_canvas = matches!(kind, NodeKind::Canvas | NodeKind::GpuCanvas);
+                    if is_canvas && (!is_leaf || text.is_some() || outer != 0) {
+                        return Err(ValidateError::BadCanvas(NodeIdx(position as u32)));
+                    }
                     if let Some(text) = text
                         && text.0 as usize >= self.strings.len()
                     {
@@ -206,8 +215,23 @@ impl IrModule {
             if let Target::Model = binding.target {
                 self.check_model(binding.node, binding.expr)?;
             }
+            if let Target::Text = binding.target
+                && self.is_canvas(binding.node)
+            {
+                return Err(ValidateError::BadCanvas(binding.node));
+            }
         }
         Ok(())
+    }
+
+    fn is_canvas(&self, node: NodeIdx) -> bool {
+        matches!(
+            self.nodes[node.0 as usize].content,
+            Content::Element {
+                kind: NodeKind::Canvas | NodeKind::GpuCanvas,
+                ..
+            }
+        )
     }
 
     /// Runs after the node and expression are known to exist.
@@ -412,6 +436,45 @@ mod tests {
         refused(|m| m.bindings[0].node = NodeIdx(9), MissingNode(NodeIdx(9)));
         refused(|m| m.bindings[0].expr = ExprIdx(9), MissingExpr(ExprIdx(9)));
         refused(|m| m.events[0].node = NodeIdx(2), NotAnElement(NodeIdx(2)));
+    }
+
+    #[test]
+    fn a_canvas_is_an_empty_element_outside_any_loop() {
+        let canvas = |text| Content::Element {
+            kind: NodeKind::Canvas,
+            text,
+        };
+        // A root with one element in it.
+        let small = |m: &mut IrModule, content| {
+            m.nodes = vec![node(1, None, 2, element()), node(2, Some(0), 2, content)];
+            m.bindings.clear();
+            m.events.clear();
+        };
+        let mut good = module();
+        small(&mut good, canvas(None));
+        assert_eq!(good.validate(&table()), Ok(()));
+
+        let bad = |n| ValidateError::BadCanvas(NodeIdx(n));
+        refused(|m| m.nodes[3].content = canvas(None), bad(3));
+        refused(|m| m.nodes[0].content = canvas(None), bad(0));
+        refused(
+            |m| {
+                m.strings.push("hi".into());
+                small(m, canvas(Some(StrIdx(0))));
+            },
+            bad(1),
+        );
+        refused(
+            |m| {
+                small(m, canvas(None));
+                m.bindings.push(Binding {
+                    node: NodeIdx(1),
+                    target: Target::Text,
+                    expr: ExprIdx(0),
+                });
+            },
+            bad(1),
+        );
     }
 
     #[test]

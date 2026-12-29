@@ -8,7 +8,7 @@ use cindra_ir::{IrModule, NodeKey};
 
 use crate::render::Surface;
 use crate::state::UiState;
-use crate::ui::{IRect, Node};
+use crate::ui::{Canvas, IRect, Node};
 use crate::view::{Input, MountError, Update, View};
 
 /// Window size a [`Headless`] host starts with.
@@ -103,6 +103,24 @@ impl<S: UiState> Headless<S> {
             self.view.paint(&mut self.surface, damage);
         }
         &self.last
+    }
+
+    /// Has `draw` draw the `<canvas>` with this `id`, and paints it.
+    pub fn canvas(&mut self, id: &str, draw: impl Fn(&S, &mut Canvas) + 'static) -> &Update {
+        self.last = self.view.set_canvas(id, Box::new(draw));
+        if let Some(damage) = self.last.damage {
+            self.view.paint(&mut self.surface, damage);
+        }
+        &self.last
+    }
+
+    /// Swaps in a new module, as a reload does.
+    pub fn reload(&mut self, module: IrModule) -> Result<&Update, MountError> {
+        self.last = self.view.replace_module(module)?;
+        if let Some(damage) = self.last.damage {
+            self.view.paint(&mut self.surface, damage);
+        }
+        Ok(&self.last)
     }
 
     /// Resizes the window.

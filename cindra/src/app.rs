@@ -10,7 +10,8 @@
 use cindra_runtime::ir::IrModule;
 use cindra_runtime::platform::{self, WindowConfig};
 use cindra_runtime::state::UiState;
-use cindra_runtime::view::View;
+use cindra_runtime::ui::Canvas;
+use cindra_runtime::view::{DrawFn, View};
 
 use crate::Result;
 
@@ -44,12 +45,16 @@ impl UiSource {
     }
 }
 
-/// A window yet to be opened. Made by [`window`].
+/// A window yet to be opened, for an app whose state is `S`. Made by [`window`].
 #[must_use = "nothing opens until `run` is called"]
-pub struct Window {
+pub struct Window<S: UiState> {
     config: WindowConfig,
+    canvases: Canvases<S>,
     dev_mode: bool,
 }
+
+/// Canvas ids, and what draws each.
+pub(crate) type Canvases<S> = Vec<(String, DrawFn<S>)>;
 
 /// A window with this title. Nothing opens until [`Window::run`].
 ///
@@ -59,14 +64,15 @@ pub struct Window {
 ///     .min_size(320, 400)
 ///     .run(App::default(), ui!("ui/index.html"))
 /// ```
-pub fn window(title: impl Into<String>) -> Window {
+pub fn window<S: UiState>(title: impl Into<String>) -> Window<S> {
     Window {
         config: WindowConfig::new(title),
+        canvases: Vec::new(),
         dev_mode: true,
     }
 }
 
-impl Window {
+impl<S: UiState> Window<S> {
     /// Sets the starting size, inside the window frame. These are logical pixels,
     /// which the display's scale multiplies. The default is 960 by 640.
     pub fn size(mut self, width: u32, height: u32) -> Self {
@@ -80,6 +86,34 @@ impl Window {
         self
     }
 
+    /// Has `draw` draw the `<canvas>` whose `id` is `id`. A method of the app that
+    /// takes `&self` and a [`Canvas`] can be named directly.
+    ///
+    /// It is called again after each action and when the canvas changes size, and
+    /// repaints only if the drawing came out different. So draw from the state
+    /// alone, and do not do slow work in it.
+    ///
+    /// ```ignore
+    /// impl App {
+    ///     fn draw_level(&self, canvas: &mut Canvas) {
+    ///         let width = canvas.width() * self.level;
+    ///         canvas.fill_rect(0.0, 0.0, width, canvas.height(), Color::hex(0x2563eb));
+    ///     }
+    /// }
+    ///
+    /// cindra::window("Level")
+    ///     .canvas("level", App::draw_level)
+    ///     .run(App::default(), ui!("ui/index.html"))
+    /// ```
+    pub fn canvas(
+        mut self,
+        id: impl Into<String>,
+        draw: impl Fn(&S, &mut Canvas) + 'static,
+    ) -> Self {
+        self.canvases.push((id.into(), Box::new(draw)));
+        self
+    }
+
     /// `false` turns dev mode off in a debug build, so it shows the screen built
     /// into it and watches nothing. A release build has no dev mode either way.
     pub fn dev_mode(mut self, on: bool) -> Self {
@@ -88,17 +122,20 @@ impl Window {
     }
 
     /// Opens the window and runs the app until it is closed.
-    pub fn run<S: UiState>(self, state: S, ui: UiSource) -> Result {
+    pub fn run(self, state: S, ui: UiSource) -> Result {
         let built_in = ui.module()?;
 
         #[cfg(debug_assertions)]
         if self.dev_mode {
-            return crate::watch::run(state, self.config, ui.file, built_in);
+            return crate::watch::run(state, self.config, self.canvases, ui.file, built_in);
         }
         #[cfg(not(debug_assertions))]
         let _ = self.dev_mode;
 
-        let view = View::new(built_in, state)?;
+        let mut view = View::new(built_in, state)?;
+        for (id, draw) in self.canvases {
+            view.set_canvas(&id, draw);
+        }
         platform::run(view, self.config)?;
         Ok(())
     }

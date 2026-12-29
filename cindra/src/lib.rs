@@ -38,6 +38,7 @@
 //! | Load a screen | [`ui!`] |
 //! | Open a window | [`window`] |
 //! | Keep long lists fast | [`Tracked`] |
+//! | Draw charts and pictures | [`Window::canvas`] and [`canvas`] |
 //!
 //! What can be written in the HTML and CSS is listed in the
 //! [markup reference](https://github.com/ferrolites/cindra/blob/main/skills/cindra/references/markup.md).
@@ -133,6 +134,11 @@ pub use cindra_runtime::reflect::Tracked;
 /// The trait that [`derive@UiState`] implements. You do not need to write it by hand.
 pub use cindra_runtime::state::UiState;
 
+/// Drawing in a `<canvas>`. See [`Window::canvas`].
+pub mod canvas {
+    pub use cindra_runtime::ui::{Anchor, Canvas, Color, Path};
+}
+
 /// The runtime underneath. Apps rarely need it.
 pub use cindra_runtime as runtime;
 
@@ -141,5 +147,6 @@ pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// What an app's source file usually needs.
 pub mod prelude {
+    pub use crate::canvas::{Canvas, Color};
     pub use crate::{Tracked, UiState, ui, ui_actions};
 }

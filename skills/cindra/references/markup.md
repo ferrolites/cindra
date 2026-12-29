@@ -12,6 +12,8 @@ ELEMENTS
 main div section article header footer nav aside h1 h2 h3 h4 p span button label ul li
 input (single line; type="text" or none)
 input type="checkbox" (x-model a bool; a click flips it)
+canvas (the app draws it with Window::canvas; needs an id, is empty, 300 by 150
+        unless sized, not in x-for. `<canvas gpu>` compiles but cannot run yet)
 template (only with x-if or x-for)
 An element holds text or elements, not both. Put text in a <span>.
 

@@ -61,6 +61,7 @@ pub fn run_reloadable<S: UiState>(
     event_loop.set_control_flow(ControlFlow::Wait);
     start(Reloader(event_loop.create_proxy()));
 
+    warn_undrawn(&view);
     let mut host = Host {
         view,
         config,
@@ -79,6 +80,18 @@ pub fn run_reloadable<S: UiState>(
         .run_app(&mut host)
         .map_err(|e| PlatformError::EventLoop(e.to_string()))?;
     host.failure.map_or(Ok(()), Err)
+}
+
+/// Says so when the screen has a canvas the app does not draw, which otherwise just
+/// looks empty.
+fn warn_undrawn<S: UiState>(view: &View<S>) {
+    let count = view.undrawn_canvases();
+    if count > 0 {
+        eprintln!(
+            "cindra: nothing draws {count} <canvas> on this screen; \
+             give a drawing function and the canvas's `id` to `Window::canvas`"
+        );
+    }
 }
 
 struct Host<S: UiState> {
@@ -266,6 +279,7 @@ impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
                     self.add_damage(damage);
                 }
                 self.follow_caret();
+                warn_undrawn(&self.view);
                 eprintln!(
                     "cindra: reloaded in {:.1} ms",
                     started.elapsed().as_secs_f64() * 1000.0

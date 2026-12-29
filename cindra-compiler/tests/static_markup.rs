@@ -2,11 +2,12 @@
 
 use cindra_compiler::{CompileError, compile};
 use cindra_ir::{
-    ActionIdx, Content, Decl, FieldIdx, FieldTable, FlexDirection, IrModule, NodeIdx, NodeKey,
-    NodeKind, Side,
+    ActionIdx, Content, Decl, FieldIdx, FieldTable, FlexDirection, IrModule, Length, NodeIdx,
+    NodeKey, NodeKind, Side,
 };
 use cindra_runtime::state::{StateError, StateStep, UiState, Value};
 use cindra_runtime::testing::{Headless, form};
+use cindra_runtime::view::MountError;
 
 struct NoState;
 
@@ -132,6 +133,67 @@ fn inputs_and_scrolling_elements_get_their_kinds() {
     };
     assert_eq!(kind(0), NodeKind::Scroll);
     assert_eq!(kind(1), NodeKind::TextInput);
+}
+
+#[test]
+fn a_canvas_has_its_own_kind_and_a_default_size() {
+    let module = module(
+        r#"<div><canvas id="chart" class="w-96"></canvas><canvas gpu id="scene"></canvas></div>"#,
+    );
+    assert!(matches!(
+        module.nodes[2].content,
+        Content::Element {
+            kind: NodeKind::GpuCanvas,
+            text: None
+        }
+    ));
+    let canvas = &module.nodes[1];
+    assert_eq!(canvas.key, NodeKey::from_id("chart"));
+    assert!(matches!(
+        canvas.content,
+        Content::Element {
+            kind: NodeKind::Canvas,
+            text: None
+        }
+    ));
+    // The class comes after the default, so it wins.
+    let decls = &module.styles[canvas.style.0 as usize].base;
+    assert_eq!(
+        decls[..],
+        [
+            Decl::Width(Length::Px(300.0)),
+            Decl::Height(Length::Px(150.0)),
+            Decl::Width(Length::Px(384.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_canvas_written_wrong_is_refused() {
+    for (source, why) in [
+        (r#"<canvas gpu="yes" id="c"></canvas>"#, "takes no value"),
+        ("<canvas></canvas>", "needs an `id`"),
+        (r#"<canvas gpu id=""></canvas>"#, "needs an `id`"),
+        (r#"<canvas id="c">hi</canvas>"#, "must be empty"),
+        (r#"<canvas gpu id="c"><p></p></canvas>"#, "must be empty"),
+        (r#"<canvas gpu id="c" x-text="n"></canvas>"#, "`x-text`"),
+        (r#"<canvas gpu id="c" x-model="n"></canvas>"#, "`x-model`"),
+        (
+            r#"<canvas gpu id="c" class="overflow-y-auto"></canvas>"#,
+            "cannot scroll",
+        ),
+        ("<div gpu></div>", "unsupported attribute `gpu`"),
+    ] {
+        let found = error(source).to_string();
+        assert!(found.contains(why), "{source}: {found}");
+    }
+}
+
+#[test]
+fn the_runtime_says_it_cannot_draw_a_gpu_canvas_yet() {
+    let module = module(r#"<canvas gpu id="c"></canvas>"#);
+    let refused = Headless::new(module, NoState).err();
+    assert_eq!(refused, Some(MountError::Unsupported("<canvas gpu>")));
 }
 
 #[test]

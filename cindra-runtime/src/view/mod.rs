@@ -17,7 +17,11 @@ mod mount;
 mod retain;
 pub(crate) mod style;
 
-use cindra_ir::{Action, ActionIdx, Event, FieldIdx, IrModule, NodeKey, Target, ValidateError};
+use std::collections::HashMap;
+
+use cindra_ir::{
+    Action, ActionIdx, Content, Event, FieldIdx, IrModule, NodeKey, Target, ValidateError,
+};
 use vello_cpu::Resources;
 
 pub use eval::EvalError;
@@ -27,7 +31,7 @@ use retain::Retained;
 
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
-use crate::ui::{Edit, IRect, Node, NodeId, NodeKind};
+use crate::ui::{Canvas, Edit, IRect, Node, NodeId, NodeKind};
 
 /// How many times a frame may lay out again because the rows in view changed.
 /// It settles after two or three; this only stops a layout that never does.
@@ -80,6 +84,8 @@ pub struct Work {
     pub bindings_run: u32,
     /// Times layout ran.
     pub layouts: u32,
+    /// Times the app was asked to draw a canvas.
+    pub canvases: u32,
 }
 
 /// What a call to the view did.
@@ -124,6 +130,9 @@ fn fingerprints<S: UiState>(state: &S, count: usize) -> Vec<Option<u64>> {
         .collect()
 }
 
+/// Draws one `<canvas>` from the app's state. See [`View::set_canvas`].
+pub type DrawFn<S> = Box<dyn Fn(&S, &mut Canvas)>;
+
 /// A module on screen, bound to an app.
 pub struct View<S: UiState> {
     live: Live,
@@ -136,6 +145,10 @@ pub struct View<S: UiState> {
     /// The open right-click menu.
     menu: Option<Menu>,
     resources: Resources,
+    /// What draws each canvas. They stay when the module is replaced.
+    canvases: HashMap<NodeKey, DrawFn<S>>,
+    /// Goes up whenever the app may have changed, which makes drawings stale.
+    revision: u64,
 }
 
 impl<S: UiState> View<S> {
@@ -159,9 +172,39 @@ impl<S: UiState> View<S> {
             scale: 1.0,
             menu: None,
             resources: Resources::new(),
+            canvases: HashMap::new(),
+            revision: 0,
         };
         view.finish(Update::default());
         Ok(view)
+    }
+
+    /// Has `draw` draw the `<canvas>` whose `id` is `id`. It is called when the
+    /// canvas appears or changes size and after anything that may have changed the
+    /// app, but not while the canvas is hidden. Only a drawing that comes out
+    /// different is painted.
+    pub fn set_canvas(&mut self, id: &str, draw: DrawFn<S>) -> Update {
+        self.canvases.insert(NodeKey::from_id(id), draw);
+        self.revision += 1;
+        self.finish(Update::default())
+    }
+
+    /// How many `<canvas>` elements of the module have nothing to draw them.
+    pub fn undrawn_canvases(&self) -> usize {
+        let nodes = &self.live.module.nodes;
+        nodes
+            .iter()
+            .filter(|node| {
+                let is_canvas = matches!(
+                    node.content,
+                    Content::Element {
+                        kind: NodeKind::Canvas,
+                        ..
+                    }
+                );
+                is_canvas && !self.canvases.contains_key(&node.key)
+            })
+            .count()
     }
 
     /// Feeds one event. Runs the action if it was a click, updates what depends
@@ -494,6 +537,7 @@ impl<S: UiState> View<S> {
 
     /// Runs what depends on the fields the app says have changed.
     fn react(&mut self, update: &mut Update) {
+        self.revision += 1;
         let mut changed = self.state.take_changed();
         for (at, now) in fingerprints(&self.state, self.prints.len())
             .into_iter()
@@ -577,6 +621,37 @@ impl<S: UiState> View<S> {
         self.react(update);
     }
 
+    /// Asks the app to draw the canvases whose size or state has changed.
+    fn draw_canvases(&mut self, update: &mut Update) {
+        for (key, draw) in &self.canvases {
+            let Some(position) = self.live.by_key.get(key) else {
+                continue; // not on this screen
+            };
+            for id in self.live.trees(position.0 as usize) {
+                let tree = &mut self.live.tree;
+                let node = tree.node(id);
+                // A hidden node has no size.
+                if node.kind != NodeKind::Canvas || node.abs_rect.is_empty() {
+                    continue;
+                }
+                let width = node.abs_rect.width() as f32;
+                let height = node.abs_rect.height() as f32;
+                let current = tree.drawing(id).is_some_and(|drawing| {
+                    let canvas = drawing.canvas();
+                    drawing.revision == self.revision
+                        && (canvas.width(), canvas.height()) == (width, height)
+                });
+                if current {
+                    continue;
+                }
+                let mut canvas = Canvas::new(width, height);
+                draw(&self.state, &mut canvas);
+                tree.set_drawing(id, canvas, self.revision);
+                update.work.canvases += 1;
+            }
+        }
+    }
+
     /// Lays out if anything moved and collects what needs repainting.
     fn finish(&mut self, mut update: Update) -> Update {
         let before = self.live.tree.stats.layouts;
@@ -589,6 +664,7 @@ impl<S: UiState> View<S> {
                 break;
             }
         }
+        self.draw_canvases(&mut update);
         let tree = &mut self.live.tree;
         update.work.layouts = (tree.stats.layouts - before) as u32;
         update.damage = tree.damage.take(tree.size());

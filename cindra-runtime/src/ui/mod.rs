@@ -4,6 +4,7 @@
 //! [`UiTree::release`] returns the clicked node.
 
 mod arena;
+mod canvas;
 mod damage;
 mod geometry;
 mod history;
@@ -13,6 +14,8 @@ mod text;
 
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
+pub use canvas::{Anchor, Canvas, Color, Path};
+pub(crate) use canvas::{Drawing, Op};
 pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
@@ -446,6 +449,25 @@ impl UiTree {
     pub fn text_paint(&self, id: NodeId) -> Option<TextPaint<'_>> {
         let focused = self.focus == Some(id);
         self.arena.node(id).text.as_ref()?.paint(focused)
+    }
+
+    /// What the app last drew in a canvas.
+    pub(crate) fn drawing(&self, id: NodeId) -> Option<&Drawing> {
+        self.arena.node(id).drawing.as_ref()
+    }
+
+    /// Gives a canvas what the app drew. Damages it only if the drawing changed.
+    pub(crate) fn set_drawing(&mut self, id: NodeId, canvas: Canvas, revision: u64) {
+        let node = self.arena.node_mut(id);
+        if let Some(old) = node.drawing.as_mut()
+            && *old.canvas() == canvas
+        {
+            old.revision = revision;
+            return;
+        }
+        node.drawing = Some(Drawing::new(canvas, revision, &mut self.text_system));
+        let rect = node.abs_rect;
+        self.damage.add(rect);
     }
 
     /// Gives a new text input its editor. Does nothing for other nodes.

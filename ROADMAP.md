@@ -11,6 +11,8 @@ No dates, and the order can change.
 
 ## Next
 
+- [x] `<canvas>` drawn on the CPU
+- `<canvas gpu>`, and pointer input on a canvas
 - Components and computed methods
 - Themes that change while the app runs
 - Updating the screen from background work

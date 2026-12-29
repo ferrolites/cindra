@@ -26,6 +26,11 @@ pub enum NodeKind {
     Scroll,
     /// `<input type="checkbox">`: a click flips the `bool` its `x-model` names.
     Checkbox,
+    /// `<canvas>`: the app draws what is in it. It holds nothing and is never
+    /// inside a `For`, so its key names one canvas.
+    Canvas,
+    /// `<canvas gpu>`: the same, drawn on the GPU.
+    GpuCanvas,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

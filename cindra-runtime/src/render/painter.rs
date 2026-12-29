@@ -6,10 +6,10 @@ use std::ops::Range;
 
 use parley::PositionedLayoutItem;
 use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape, Stroke};
-use vello_cpu::peniko::Color;
+use vello_cpu::peniko::{BlendMode, Color, Compose, Mix};
 use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
-use crate::ui::{IRect, NodeId, NodeKind, TextPaint, UiTree};
+use crate::ui::{Drawing, IRect, NodeId, NodeKind, Op, TextPaint, UiTree};
 
 pub const BAND_H: i32 = 64;
 
@@ -29,6 +29,7 @@ pub struct Painter {
     pixmap: Pixmap,
     order: Vec<NodeId>,
     scale: f32,
+    layered: bool,
 }
 
 impl Painter {
@@ -39,6 +40,7 @@ impl Painter {
             pixmap: Pixmap::new(w, BAND_H as u16),
             order: Vec::new(),
             scale: 1.0,
+            layered: false,
         }
     }
 
@@ -49,6 +51,13 @@ impl Painter {
     /// Sets how many pixels of the buffer one pixel of the tree covers.
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
+    }
+
+    /// Paints for a GPU to lay over its own drawing: a `<canvas gpu>` becomes a
+    /// see-through hole, and the pixels are `0xAARRGGBB` with the colours already
+    /// multiplied by the alpha. Off, they are `0x00RRGGBB`.
+    pub fn set_layered(&mut self, layered: bool) {
+        self.layered = layered;
     }
 
     pub fn scale(&self) -> f32 {
@@ -107,7 +116,21 @@ impl Painter {
                         clip.y1 as f64,
                     ));
                 }
-                if n.paint.fill {
+                if self.layered && n.kind == NodeKind::GpuCanvas {
+                    let hole = RoundedRect::new(
+                        rc.x0 as f64,
+                        rc.y0 as f64,
+                        rc.x1 as f64,
+                        rc.y1 as f64,
+                        n.paint.radius,
+                    );
+                    let normal = self.ctx.blend_mode();
+                    self.ctx
+                        .set_blend_mode(BlendMode::new(Mix::Normal, Compose::DestOut));
+                    self.ctx.set_paint(Color::BLACK);
+                    self.ctx.fill_path(&hole.to_path(0.1));
+                    self.ctx.set_blend_mode(normal);
+                } else if n.paint.fill {
                     let [r, g, b8] = node_color(ui, id);
                     self.ctx.set_paint(Color::from_rgb8(r, g, b8));
                     if n.paint.radius > 0.0 {
@@ -144,6 +167,21 @@ impl Painter {
                     self.ctx.set_stroke(Stroke::new(width));
                     self.ctx.stroke_path(&path.to_path(0.1));
                 }
+                if let Some(drawing) = ui.drawing(id) {
+                    self.ctx.push_clip_rect(&Rect::new(
+                        rc.x0 as f64,
+                        rc.y0 as f64,
+                        rc.x1 as f64,
+                        rc.y1 as f64,
+                    ));
+                    let outer = *self.ctx.transform();
+                    let corner = Affine::translate((rc.x0 as f64, rc.y0 as f64));
+                    self.ctx.set_transform(outer * corner);
+                    let rows = (f64::from(band.y0 - rc.y0), f64::from(band.y1 - rc.y0));
+                    draw_canvas(&mut self.ctx, resources, drawing, rows);
+                    self.ctx.set_transform(outer);
+                    self.ctx.pop_clip();
+                }
                 if let Some(text) = ui.text_paint(id) {
                     self.ctx.push_clip_rect(&Rect::new(
                         rc.x0 as f64,
@@ -174,7 +212,8 @@ impl Painter {
                     .iter_mut()
                     .zip(&data[src + c0..src + c1])
                 {
-                    *d = ((p.r as u32) << 16) | ((p.g as u32) << 8) | (p.b as u32);
+                    let alpha = if self.layered { p.a as u32 } else { 0 };
+                    *d = (alpha << 24) | ((p.r as u32) << 16) | ((p.g as u32) << 8) | (p.b as u32);
                 }
             }
         }
@@ -197,6 +236,49 @@ fn scroll_clip(ui: &UiTree, id: NodeId) -> Option<IRect> {
         current = node.parent;
     }
     clip
+}
+
+/// Replays what the app drew, from the canvas's corner, leaving out what is outside
+/// `rows` of it.
+fn draw_canvas(
+    ctx: &mut RenderContext,
+    resources: &mut Resources,
+    drawing: &Drawing,
+    rows: (f64, f64),
+) {
+    let paint = |color: crate::ui::Color| {
+        let [r, g, b] = color.rgb;
+        Color::from_rgba8(r, g, b, color.alpha)
+    };
+    let mut texts = drawing.texts();
+    for op in &drawing.canvas().ops {
+        let (top, bottom) = op.rows();
+        if bottom < rows.0 || top > rows.1 {
+            continue;
+        }
+        match op {
+            Op::Rect { rect, color } => {
+                ctx.set_paint(paint(*color));
+                ctx.fill_rect(rect);
+            }
+            Op::Fill { path, color, .. } => {
+                ctx.set_paint(paint(*color));
+                ctx.fill_path(path);
+            }
+            Op::Stroke {
+                path, width, color, ..
+            } => {
+                ctx.set_paint(paint(*color));
+                ctx.set_stroke(Stroke::new(*width));
+                ctx.stroke_path(path);
+            }
+            Op::Text { at, color, .. } => {
+                let (text, left) = texts.next().expect("one for each text");
+                ctx.set_paint(paint(*color));
+                draw_glyphs(ctx, resources, &text, at.0 - left, at.1);
+            }
+        }
+    }
 }
 
 /// Draws a node's text, starting inside its box. The caller clips it to the box.
@@ -226,7 +308,17 @@ fn draw_text(
     if let Some(caret) = text.caret {
         ctx.fill_rect(&area(caret));
     }
+    draw_glyphs(ctx, resources, text, dx, dy);
+}
 
+/// Draws shaped text with its corner at `(dx, dy)`, in the current paint.
+fn draw_glyphs(
+    ctx: &mut RenderContext,
+    resources: &mut Resources,
+    text: &TextPaint<'_>,
+    dx: f32,
+    dy: f32,
+) {
     for line in text.layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
@@ -261,6 +353,66 @@ fn node_color(ui: &UiTree, id: NodeId) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::{NodeSpec, PaintStyle};
+
+    /// A red window with a rounded GPU canvas, and a green box over part of it.
+    fn with_gpu_canvas(layered: bool) -> Vec<u32> {
+        let sized = |width, height| taffy::Style {
+            size: taffy::Size {
+                width: taffy::style_helpers::length(width),
+                height: taffy::style_helpers::length(height),
+            },
+            flex_shrink: 0.0,
+            ..taffy::Style::default()
+        };
+        let flat = |color, radius| PaintStyle::flat(color, radius);
+        let mut ui = UiTree::new(
+            NodeSpec {
+                paint: flat([255, 0, 0], 0.0),
+                ..NodeSpec::default()
+            },
+            (100, 100),
+        );
+        let canvas = NodeSpec {
+            kind: NodeKind::GpuCanvas,
+            style: sized(60.0, 80.0),
+            paint: flat([0, 0, 255], 20.0),
+            ..NodeSpec::default()
+        };
+        let mut above = NodeSpec {
+            style: sized(20.0, 20.0),
+            paint: flat([0, 255, 0], 0.0),
+            ..NodeSpec::default()
+        };
+        above.style.margin.left = taffy::style_helpers::length(-40.0);
+        above.style.margin.top = taffy::style_helpers::length(30.0);
+        ui.add(ui.root(), canvas);
+        ui.add(ui.root(), above);
+        ui.run_layout();
+
+        let mut painter = Painter::new(100);
+        painter.set_layered(layered);
+        let mut pixels = vec![0; 100 * 100];
+        let window = IRect::new(0, 0, 100, 100);
+        painter.paint(&ui, &mut Resources::new(), &mut pixels, 100, window);
+        pixels
+    }
+
+    #[test]
+    fn a_gpu_canvas_is_a_hole_only_when_layered() {
+        let at = |pixels: &[u32], x: usize, y: usize| pixels[y * 100 + x];
+
+        let layered = with_gpu_canvas(true);
+        assert_eq!(at(&layered, 80, 10), 0xffff0000, "beside it: solid");
+        assert_eq!(at(&layered, 50, 40), 0, "in it: see-through, no colour");
+        assert_eq!(at(&layered, 50, 70), 0, "in the next band too");
+        assert_eq!(at(&layered, 0, 0), 0xffff0000, "outside its round corner");
+        assert_eq!(at(&layered, 30, 40), 0xff00ff00, "what is above covers it");
+
+        let plain = with_gpu_canvas(false);
+        assert_eq!(at(&plain, 80, 10), 0x00ff0000);
+        assert_eq!(at(&plain, 50, 40), 0x000000ff, "its own background");
+    }
 
     #[test]
     fn band_selection() {

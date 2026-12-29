@@ -1,0 +1,10 @@
+<main class="flex flex-col gap-3 p-4 bg-zinc-950 text-white">
+  <div class="flex gap-2 items-center">
+    <h1 class="text-2xl grow">Chart</h1>
+    <input type="checkbox" x-model="filled">
+    <span>Fill</span>
+    <button class="px-3 py-1 h-8 rounded-md bg-blue-600 hover:bg-blue-500" @click="add()">Add</button>
+    <button class="px-3 py-1 h-8 rounded-md bg-zinc-700 hover:bg-zinc-600" @click="clear()">Clear</button>
+  </div>
+  <canvas id="chart" class="w-full grow rounded-lg bg-zinc-900"></canvas>
+</main>

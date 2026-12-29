@@ -81,6 +81,35 @@ The rules that matter most:
 - Logic does not go in HTML. There are no ternaries, no `.length`, no arithmetic
   except `+`. Add a field or a method to the struct instead.
 
+## Drawing
+
+For a chart, gauge or picture, put `<canvas id="chart" class="w-full grow"></canvas>` in the
+HTML and draw it from the state:
+
+```rust
+use cindra::canvas::{Anchor, Path};   // Canvas and Color are in the prelude
+
+impl App {                            // not in the #[ui_actions] block
+    fn draw_chart(&self, canvas: &mut Canvas) {
+        let color = Color::hex(0x3b82f6);
+        canvas.fill_rect(0.0, 0.0, canvas.width() * self.level, 8.0, color);
+        canvas.lines(&[(0.0, 40.0), (50.0, 20.0)], 2.0, color);
+        canvas.text_at(Anchor::Middle, "Label", canvas.width() / 2.0, 50.0, 12.0, Color::WHITE);
+    }
+}
+
+cindra::window("Stats")
+    .canvas("chart", App::draw_chart)
+    .run(App::default(), ui!("ui/index.html"))
+```
+
+- Also: `fill_circle`, `line`, `fill(&path, color)`, `stroke(&path, width, color)` and
+  `color.alpha(0.5)`. Positions are logical pixels from the canvas's top-left corner.
+- It is drawn again after every action, so there is nothing to refresh. Draw only
+  from the state, and keep slow work out of it.
+- There are no images, animation or pointer positions yet, and `<canvas gpu>` does not
+  run yet.
+
 ## Making it look good
 
 The window is black and text is white unless you say otherwise, and no element has

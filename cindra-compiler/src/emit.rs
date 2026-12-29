@@ -28,12 +28,16 @@ const INPUT_WIDTH: f32 = 200.0;
 /// Side of a checkbox when no class gives one.
 const CHECKBOX_SIZE: f32 = 18.0;
 
+/// Size of a canvas when no class gives one, which is what HTML gives it.
+const CANVAS_SIZE: (f32, f32) = (300.0, 150.0);
+
 /// The controls that get a look of their own before any class.
 #[derive(Clone, Copy)]
 enum Control {
     None,
     Text,
     Checkbox,
+    Canvas,
 }
 
 /// What a child takes from its parents unless it says otherwise.
@@ -102,11 +106,15 @@ impl Emitter<'_> {
         }
         let is_input = element.name == "input";
         let is_checkbox = is_input && element.attribute("type") == Some("checkbox");
-        if !is_input && !ELEMENTS.contains(&element.name.as_str()) {
+        let is_canvas = element.name == "canvas";
+        if !is_input && !is_canvas && !ELEMENTS.contains(&element.name.as_str()) {
             let message = format!("unsupported element <{}>", element.name);
             return Err(self.error(element, message));
         }
         self.check_attributes(element)?;
+        if is_canvas {
+            self.check_canvas(element)?;
+        }
 
         let mut classes = Classes::default();
         for class in element.attribute("class").unwrap_or("").split_whitespace() {
@@ -126,7 +134,12 @@ impl Emitter<'_> {
                 ),
             ));
         }
+        if is_canvas && classes.scrolls {
+            return Err(self.error(element, "a <canvas> cannot scroll"));
+        }
         let kind = match (is_input, classes.scrolls) {
+            _ if is_canvas && element.attribute("gpu").is_some() => NodeKind::GpuCanvas,
+            _ if is_canvas => NodeKind::Canvas,
             (true, _) if is_checkbox => NodeKind::Checkbox,
             (true, _) => NodeKind::TextInput,
             (false, true) => NodeKind::Scroll,
@@ -158,6 +171,7 @@ impl Emitter<'_> {
         let control = match kind {
             NodeKind::TextInput => Control::Text,
             NodeKind::Checkbox => Control::Checkbox,
+            NodeKind::Canvas | NodeKind::GpuCanvas => Control::Canvas,
             _ => Control::None,
         };
         let style = self.style(element, classes, inherited, shows_text, control)?;
@@ -179,10 +193,35 @@ impl Emitter<'_> {
         Ok(())
     }
 
+    /// What a `<canvas>` needs. The app finds its canvas by `id`, so there must be
+    /// one, and it must stand for a single place on screen.
+    fn check_canvas(&self, element: &Element) -> Result<(), CompileError> {
+        let problem = if element
+            .attribute("gpu")
+            .is_some_and(|value| !value.is_empty())
+        {
+            "`gpu` takes no value"
+        } else if element.attribute("id").is_none_or(str::is_empty) {
+            "a <canvas> needs an `id`, which is how the app finds it"
+        } else if !element.children.is_empty() || !element.text.is_empty() {
+            "a <canvas> must be empty; the app draws what is in it"
+        } else if !self.locals.is_empty() {
+            // Only `x-for` brings in loop variables.
+            "a <canvas> cannot be inside an `x-for`"
+        } else {
+            return Ok(());
+        };
+        Err(self.error(element, problem))
+    }
+
     fn check_attributes(&self, element: &Element) -> Result<(), CompileError> {
         for (name, value) in &element.attributes {
             let problem = match name.as_str() {
+                "x-text" if element.name == "canvas" => {
+                    "`x-text` cannot go on a <canvas>".to_string()
+                }
                 "class" | "id" | "x-text" | "x-show" | ":class" | "@click" => continue,
+                "gpu" if element.name == "canvas" => continue,
                 "x-model" if element.name == "input" => continue,
                 "x-model" => "`x-model` goes on an <input>".to_string(),
                 "x-if" | "x-for" | ":key" => format!("`{name}` goes on a <template>"),
@@ -490,6 +529,10 @@ impl Emitter<'_> {
                 Decl::Radius(3.0),
                 Decl::Padding(Side::Left, 3.0),
                 Decl::FontSize(12.0),
+            ]),
+            Control::Canvas => base.extend([
+                Decl::Width(Length::Px(CANVAS_SIZE.0)),
+                Decl::Height(Length::Px(CANVAS_SIZE.1)),
             ]),
             Control::None => {}
         }

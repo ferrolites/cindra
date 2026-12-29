@@ -6,6 +6,23 @@ any release may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- `<canvas id="...">`: an area the app draws, on the CPU. `Window::canvas` names
+  the function that draws it, and `cindra::canvas` has the shapes, lines, text and
+  colours. Only a drawing that came out different is painted. See the `chart`
+  example.
+- `<canvas gpu id="...">` in markup: an area the app will draw on the GPU. It
+  compiles, but the runtime refuses to mount it until GPU drawing is built.
+- `Painter::set_layered`, which leaves a see-through hole for a GPU canvas.
+- `Headless::canvas` and `Headless::reload` for tests.
+
+### Changed
+
+- IR version 3. `NodeKind` has `Canvas` and `GpuCanvas`.
+- `cindra::Window` has the app's type as a parameter, which `run` works out.
+- `Work` counts `canvases`.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
