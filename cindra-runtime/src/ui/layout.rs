@@ -38,11 +38,14 @@ impl UiTree {
                 (ax + l.size.width).round() as i32,
                 (ay + l.size.height).round() as i32,
             );
-            // Text breaks its lines for the width the node ended up with.
+            // Text breaks its lines for the width the node ended up with. That is the
+            // width before rounding, which its height was measured for: a fraction
+            // less could break one more line than there is room for.
+            let exact = *self.arena.taffy.unrounded_layout(self.arena.node(id).taffy);
             if let Some(block) = self.arena.node_mut(id).text.as_mut() {
                 let inset_x = l.padding.left + l.border.left;
                 let inset_y = l.padding.top + l.border.top;
-                let width = l.size.width - inset_x - l.padding.right - l.border.right;
+                let width = exact.content_box_width();
                 block.fit(width.max(0.0), (inset_x, inset_y));
             }
             let old = self.arena.node(id).abs_rect;

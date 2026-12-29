@@ -417,12 +417,14 @@ impl TextBlock {
         if self.content.is_empty() {
             return Size::ZERO;
         }
-        let limit = known.width.or(match available.width {
+        // Not `known.width`, which counts the padding. When it is set, the room left
+        // inside the padding is what is available.
+        let limit = match available.width {
             AvailableSpace::Definite(width) => Some(width),
             // Narrowest possible: every line break that is allowed is taken.
             AvailableSpace::MinContent => Some(0.0),
             AvailableSpace::MaxContent => None,
-        });
+        };
 
         self.shape(system);
         let layout = self.layout.as_mut().expect("shaped above");

@@ -1,0 +1,17 @@
+:root {
+  --page: #09090b;
+  --panel: #18181b;
+  --line: #3f3f46;
+  --accent: #2563eb;
+  --muted: #a1a1aa;
+}
+
+.page { @apply flex flex-col h-full; background: var(--page); }
+.log { @apply flex flex-col grow gap-3 p-4 overflow-y-auto; }
+.bubble { @apply px-3 py-2 rounded-xl; max-width: 80%; background: var(--panel); }
+.mine { background: var(--accent); }
+.status { @apply px-4 text-sm; height: 20px; color: var(--muted); }
+.bar { @apply flex gap-2 p-4 shrink-0; }
+.field { @apply h-10 px-3 py-2 rounded-lg border flex-1; background: var(--panel); border-color: var(--line); }
+.send { @apply flex justify-center items-center h-10 px-4 rounded-lg font-semibold; background: var(--accent); }
+.send:hover { background: #3b82f6; }

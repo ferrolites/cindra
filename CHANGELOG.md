@@ -20,8 +20,13 @@ any release may break the API.
 - `@keydown.enter="action()"` on a text input runs an action when Enter is pressed.
 - `x-stick="bottom"` on a scrolling element keeps it at its end as items arrive, unless
   the user has scrolled up. Its items may differ in height.
+- The `chat` example: replies that stream in from another thread.
 - `Headless::run_jobs`, for testing apps that use a `Handle`.
 - `Headless::canvas` and `Headless::reload` for tests.
+
+### Fixed
+
+- Text that wraps inside padding could lose its last line at some widths.
 
 ### Changed
 

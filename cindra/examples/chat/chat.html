@@ -1,0 +1,15 @@
+<link rel="stylesheet" href="style.css">
+<main class="page">
+  <div id="log" class="log" x-stick="bottom">
+    <template x-for="message in messages" :key="message.id">
+      <div class="flex shrink-0" :class="{ 'justify-end': message.mine }">
+        <p class="bubble" :class="{ 'mine': message.mine }" x-text="message.text"></p>
+      </div>
+    </template>
+  </div>
+  <div class="status shrink-0"><span x-show="busy">Replying...</span></div>
+  <div class="bar">
+    <input id="draft" class="field" x-model="draft" @keydown.enter="send()">
+    <button id="send" class="send" @click="send()"><span>Send</span></button>
+  </div>
+</main>

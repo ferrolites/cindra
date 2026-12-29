@@ -682,4 +682,42 @@ mod tests {
         let expected = ui.node(a).abs_rect.expand(DAMAGE_PAD).clip(&window);
         assert_eq!(ui.damage.take(ui.size()), expected);
     }
+
+    /// Text is measured, then drawn at the width the node ends up with. Whatever the
+    /// two make of that width, no line may be left outside the node.
+    #[test]
+    fn wrapped_text_never_loses_its_last_line() {
+        const PADDING: f32 = 12.0;
+        let text = "These words come one at a time, and wrap where the bubble ends.";
+        let spec = NodeSpec {
+            style: Style {
+                padding: taffy::Rect::length(PADDING),
+                flex_shrink: 0.0,
+                ..Style::default()
+            },
+            text: Some(text.to_string()),
+            ..NodeSpec::default()
+        };
+        // In a row in a column, so that nothing stretches the text's height.
+        let mut column = NodeSpec::default();
+        column.style.flex_direction = taffy::FlexDirection::Column;
+        let mut ui = UiTree::new(column, (800, 600));
+        let row = ui.add(ui.root(), NodeSpec::default());
+        let id = ui.add(row, spec.clone());
+
+        let mut cut = Vec::new();
+        for tenths in 1000..4000 {
+            let width = tenths as f32 / 10.0;
+            let mut style = spec.style.clone();
+            style.max_size.width = taffy::style_helpers::length(width);
+            ui.set_style(id, style);
+            ui.run_layout();
+            let room = ui.node(id).abs_rect.height() as f32 - PADDING * 2.0;
+            let drawn = ui.text_paint(id).expect("text").layout.height();
+            if drawn > room {
+                cut.push(width);
+            }
+        }
+        assert!(cut.is_empty(), "{} widths, such as {:?}", cut.len(), cut[0]);
+    }
 }
