@@ -7,7 +7,7 @@ use cindra_ir::{
 };
 use cindra_runtime::state::{StateError, StateStep, UiState, Value};
 use cindra_runtime::testing::{Headless, form};
-use cindra_runtime::view::MountError;
+use cindra_runtime::view::View;
 
 struct NoState;
 
@@ -190,10 +190,12 @@ fn a_canvas_written_wrong_is_refused() {
 }
 
 #[test]
-fn the_runtime_says_it_cannot_draw_a_gpu_canvas_yet() {
-    let module = module(r#"<canvas gpu id="c"></canvas>"#);
-    let refused = Headless::new(module, NoState).err();
-    assert_eq!(refused, Some(MountError::Unsupported("<canvas gpu>")));
+fn a_gpu_canvas_stays_empty_and_the_rest_of_the_screen_works() {
+    let view = |source| View::new(module(source), NoState).expect("mounts");
+    let with = view(r#"<div><canvas gpu id="c"></canvas><p id="text">hi</p></div>"#);
+    assert!(with.has_gpu_canvas(), "so the window can say so");
+    assert_eq!(with.text(NodeKey::from_id("text")), Some("hi"));
+    assert!(!view(r#"<div><canvas id="c"></canvas></div>"#).has_gpu_canvas());
 }
 
 #[test]

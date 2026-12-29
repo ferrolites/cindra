@@ -101,6 +101,9 @@ pub fn run_reloadable<S: UiState>(
 /// Says so when the screen has a canvas the app does not draw, which otherwise just
 /// looks empty.
 fn warn_undrawn<S: UiState>(view: &View<S>) {
+    if view.has_gpu_canvas() {
+        eprintln!("cindra: error: GPU canvases are not supported yet");
+    }
     let count = view.undrawn_canvases();
     if count > 0 {
         eprintln!(

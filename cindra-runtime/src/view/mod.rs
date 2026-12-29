@@ -210,6 +210,20 @@ impl<S: UiState> View<S> {
             .count()
     }
 
+    /// Whether the module has a `<canvas gpu>`. Those cannot be drawn yet, so they
+    /// stay empty.
+    pub fn has_gpu_canvas(&self) -> bool {
+        self.live.module.nodes.iter().any(|node| {
+            matches!(
+                node.content,
+                Content::Element {
+                    kind: NodeKind::GpuCanvas,
+                    ..
+                }
+            )
+        })
+    }
+
     /// Feeds one event. Runs the action if it was a click, updates what depends
     /// on the fields that changed, and lays out only if something moved.
     pub fn handle(&mut self, input: Input) -> Update {

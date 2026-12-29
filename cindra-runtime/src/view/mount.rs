@@ -163,10 +163,6 @@ impl Live {
         // module that fails never leaves a half-built tree.
         for (position, node) in module.nodes.iter().enumerate() {
             match node.content {
-                Content::Element {
-                    kind: NodeKind::GpuCanvas,
-                    ..
-                } => return Err(MountError::Unsupported("<canvas gpu>")),
                 Content::Element { text, .. } => {
                     let is_leaf = node.end.0 as usize == position + 1;
                     if (text.is_some() || text_bound[position]) && !is_leaf {

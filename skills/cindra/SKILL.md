@@ -107,8 +107,8 @@ cindra::window("Stats")
   `color.alpha(0.5)`. Positions are logical pixels from the canvas's top-left corner.
 - It is drawn again after every action, so there is nothing to refresh. Draw only
   from the state, and keep slow work out of it.
-- There are no images, animation or pointer positions yet, and `<canvas gpu>` does not
-  run yet.
+- There are no images, animation or pointer positions yet, and `<canvas gpu>` is not
+  supported yet: it stays empty.
 
 ## Slow work
 
