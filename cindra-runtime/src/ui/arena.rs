@@ -91,6 +91,13 @@ pub struct Node {
     shown_display: Display,
 }
 
+impl Node {
+    /// Whether this is a container that sticks to its end and is there now.
+    pub fn follows_end(&self) -> bool {
+        self.kind == NodeKind::StickyScroll && self.scroll == self.scroll_max
+    }
+}
+
 struct Slot {
     generation: u32,
     node: Option<Node>,

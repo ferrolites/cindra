@@ -2,7 +2,7 @@
 <main class="flex flex-col gap-3 p-4 bg-zinc-950 text-white">
   <h1 class="text-2xl">To do</h1>
   <div class="flex gap-2">
-    <input id="draft" class="field flex-1" x-model="draft">
+    <input id="draft" class="field flex-1" x-model="draft" @keydown.enter="add()">
     <button class="button" @click="add()">Add</button>
   </div>
   <div class="overflow-y-auto flex flex-col gap-1 h-96">

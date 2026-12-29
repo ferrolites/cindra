@@ -455,7 +455,7 @@ impl Live {
             .tree
             .node(tree_node)
             .parent
-            .is_some_and(|parent| self.tree.node(parent).kind == NodeKind::Scroll);
+            .is_some_and(|parent| self.tree.node(parent).kind.scrolls());
         style::place(
             self.tree.node(tree_node).kind,
             parent_scrolls,

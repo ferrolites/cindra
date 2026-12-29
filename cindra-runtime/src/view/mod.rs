@@ -29,6 +29,7 @@ use menu::{Command, Menu};
 use mount::Live;
 use retain::Retained;
 
+use crate::handle::Jobs;
 use crate::render::{Painter, Surface};
 use crate::state::{UiState, Value};
 use crate::ui::{Canvas, Edit, IRect, Node, NodeId, NodeKind};
@@ -56,6 +57,8 @@ pub enum Input {
     PointerReleased,
     Char(char),
     Edit(Edit),
+    /// The Enter key, once however long it is held.
+    Enter,
     FocusNext,
     Compose {
         text: String,
@@ -249,6 +252,7 @@ impl<S: UiState> View<S> {
             Input::Dismiss => {}
             Input::Char(c) => self.edit(Edit::Insert(c), &mut update),
             Input::Edit(edit) => self.edit(edit, &mut update),
+            Input::Enter => self.enter(&mut update),
             Input::FocusNext => tree.focus_next(),
             Input::Compose { text, cursor } => tree.compose(&text, cursor),
             Input::Paste(text) => {
@@ -288,6 +292,18 @@ impl<S: UiState> View<S> {
         let mut update = Update::default();
         self.react(&mut update);
         self.finish(update)
+    }
+
+    /// Runs the jobs other threads have queued, then updates once for all of them.
+    pub fn run_jobs(&mut self, jobs: &Jobs<S>) -> Update {
+        let waiting = jobs.take();
+        if waiting.is_empty() {
+            return Update::default();
+        }
+        for job in waiting {
+            job(&mut self.state);
+        }
+        self.state_changed()
     }
 
     /// Sets the display's scale factor. Layout, events and damage stay in logical
@@ -580,22 +596,38 @@ impl<S: UiState> View<S> {
         }
     }
 
-    /// Runs the actions bound to a click on `clicked`, then what they changed.
+    /// Runs the actions of a click on `clicked`.
     /// A checkbox flips its field first, so its actions see the new value.
     fn click(&mut self, clicked: NodeId, update: &mut Update) {
         if self.live.tree.node(clicked).kind == NodeKind::Checkbox {
             self.toggle(clicked, update);
         }
-        // The tree node says which occurrence of which module node it is, so a
-        // click on a row works out its arguments from that row.
-        let occ = self.live.tree.node(clicked).payload as usize;
+        self.run_actions(clicked, Event::Click, update);
+    }
+
+    /// Runs the focused input's Enter actions. It keeps the keys, so the next
+    /// thing can be typed at once.
+    fn enter(&mut self, update: &mut Update) {
+        let tree = &self.live.tree;
+        // Enter then chooses what is being composed, and is not the app's.
+        if let Some(focused) = tree.focus()
+            && !tree.is_composing()
+        {
+            self.run_actions(focused, Event::Enter, update);
+        }
+    }
+
+    /// Runs the actions bound to `happened` on `target`, then what they changed.
+    fn run_actions(&mut self, target: NodeId, happened: Event, update: &mut Update) {
+        // The tree node says which occurrence of which module node it is, so an
+        // event in a row works out its arguments from that row.
+        let occ = self.live.tree.node(target).payload as usize;
         let node = self.live.occ(occ).node as u32;
 
         // Arguments are worked out first and owned, so the app can then change.
         let mut calls: Vec<(ActionIdx, Vec<Value<'static>>)> = Vec::new();
         'events: for event in &self.live.module.events {
-            let Event::Click = event.event;
-            if event.node.0 != node {
+            if event.node.0 != node || event.event != happened {
                 continue;
             }
             let Action::Call(action, arguments) = &event.action;

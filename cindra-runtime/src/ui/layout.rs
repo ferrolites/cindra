@@ -3,7 +3,7 @@
 
 use taffy::prelude::*;
 
-use super::{IRect, NodeKind, UiTree};
+use super::{IRect, UiTree};
 
 impl UiTree {
     /// Run Taffy only if the layout is dirty. Returns true if it ran.
@@ -54,7 +54,7 @@ impl UiTree {
             // A scroll container moves what is inside it, and stops moving it once
             // the last of its contents is showing.
             let mut inside_y = ay;
-            if self.arena.node(id).kind == NodeKind::Scroll {
+            if self.arena.node(id).kind.scrolls() {
                 let mut bottom = 0.0f32;
                 for &c in &self.arena.node(id).children {
                     let child = self
@@ -66,8 +66,14 @@ impl UiTree {
                 }
                 bottom += l.padding.bottom + l.border.bottom;
                 let node = self.arena.node_mut(id);
+                // Asked of the last layout, before the contents changed.
+                let follows = node.follows_end();
                 node.scroll_max = (bottom - l.size.height).max(0.0).round() as i32;
-                node.scroll = node.scroll.clamp(0, node.scroll_max);
+                node.scroll = if follows {
+                    node.scroll_max
+                } else {
+                    node.scroll.clamp(0, node.scroll_max)
+                };
                 inside_y -= node.scroll as f32;
             }
             for &c in &self.arena.node(id).children {

@@ -259,6 +259,18 @@ impl IrModule {
     ) -> Result<(), ValidateError> {
         for event in &self.events {
             let scope = self.element_scope(event.node, scopes)?;
+            // Only a text input can have the keys.
+            if event.event == Event::Enter
+                && !matches!(
+                    self.nodes[event.node.0 as usize].content,
+                    Content::Element {
+                        kind: NodeKind::TextInput,
+                        ..
+                    }
+                )
+            {
+                return Err(ValidateError::NotAnInput(event.node));
+            }
             let Action::Call(action, arguments) = &event.action;
             let Some(def) = table.actions.get(action.0 as usize) else {
                 return Err(ValidateError::MissingAction(*action));
@@ -436,6 +448,7 @@ mod tests {
         refused(|m| m.bindings[0].node = NodeIdx(9), MissingNode(NodeIdx(9)));
         refused(|m| m.bindings[0].expr = ExprIdx(9), MissingExpr(ExprIdx(9)));
         refused(|m| m.events[0].node = NodeIdx(2), NotAnElement(NodeIdx(2)));
+        refused(|m| m.events[0].event = Event::Enter, NotAnInput(NodeIdx(3)));
     }
 
     #[test]

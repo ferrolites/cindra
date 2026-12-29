@@ -15,7 +15,7 @@ No dates, and the order can change.
 - `<canvas gpu>`, and pointer input on a canvas
 - Components and computed methods
 - Themes that change while the app runs
-- Updating the screen from background work
+- [x] Updating the screen from background work
 - Accessibility
 - `cindra new` and `cindra ship`
 

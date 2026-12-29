@@ -111,6 +111,28 @@ fn mistakes_in_directives_are_compile_errors() {
             "<p @click.stop=\"add()\"></p>",
             "modifiers are not supported",
         ),
+        ("<p @keydown.enter=\"add()\"></p>", "goes on a text <input>"),
+        (
+            "<input type=\"checkbox\" @keydown.enter=\"add()\">",
+            "goes on a text <input>",
+        ),
+        (
+            "<input @keydown.escape=\"add()\">",
+            "the only key is `@keydown.enter`",
+        ),
+        ("<input @keydown.enter=\"select()\">", "takes 1 arguments"),
+        (
+            "<div x-stick=\"bottom\"></div>",
+            "goes on an element that scrolls",
+        ),
+        (
+            "<input class=\"overflow-y-auto\" x-stick=\"bottom\">",
+            "goes on an element that scrolls",
+        ),
+        (
+            "<div class=\"overflow-y-auto\" x-stick=\"top\"></div>",
+            "write `x-stick=\"bottom\"`",
+        ),
         ("<p x-text=\"selected\">and text</p>", "must be empty"),
         ("<input x-model=\"selected\">", "`x-model` needs text"),
         ("<p x-model=\"selected\"></p>", "goes on an <input>"),

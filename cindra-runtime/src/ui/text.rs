@@ -243,6 +243,11 @@ impl TextBlock {
         editor.refresh_layout(&mut system.fonts, &mut system.layouts);
     }
 
+    /// Whether an input method has unfinished text here.
+    pub(crate) fn is_composing(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| e.is_composing())
+    }
+
     /// Types what an input method settled on. Returns whether the string changed.
     pub(crate) fn commit(&mut self, system: &mut TextSystem, text: &str) -> bool {
         let Some(editor) = self.editor.as_mut() else {
@@ -359,7 +364,7 @@ impl TextBlock {
     pub(crate) fn set_content(&mut self, content: &str) -> bool {
         // A change from the app must not pull the text from under a composition.
         // What the user commits is written over it.
-        if self.editor.as_ref().is_some_and(|e| e.is_composing()) {
+        if self.is_composing() {
             return false;
         }
         if self.content == content {

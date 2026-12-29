@@ -16,11 +16,12 @@ use winit::window::{Window, WindowId};
 use super::clipboard::Clipboard;
 use super::frame::Frame;
 use super::window::{PlatformError, WindowConfig};
+use crate::handle::Jobs;
 use crate::state::UiState;
 use crate::ui::IRect;
 use crate::ui::{Edit, Motion};
 use crate::view::ClipboardRequest;
-use crate::view::{Input, View};
+use crate::view::{Input, Update, View};
 
 /// Two presses this close in time and place are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -29,41 +30,56 @@ const DOUBLE_CLICK_SLOP: f64 = 4.0;
 /// How far one notch of a mouse wheel scrolls, in pixels.
 const LINE_PIXELS: f32 = 40.0;
 
+/// What other threads send the window.
+enum Message {
+    Reload(IrModule),
+    /// Jobs are waiting in the queue.
+    Jobs,
+}
+
 /// Hands an open window a new module, from any thread.
 #[derive(Clone)]
-pub struct Reloader(EventLoopProxy<IrModule>);
+pub struct Reloader(EventLoopProxy<Message>);
 
 impl Reloader {
     /// Sends the module to the window, which wakes, swaps it in and keeps the
     /// app's data and what was on screen. A module the app cannot use is reported
     /// and the old one stays. Returns false once the window has closed.
     pub fn reload(&self, module: IrModule) -> bool {
-        self.0.send_event(module).is_ok()
+        self.0.send_event(Message::Reload(module)).is_ok()
     }
 }
 
 /// Opens a window and drives the view until it closes.
 pub fn run<S: UiState>(view: View<S>, config: WindowConfig) -> Result<(), PlatformError> {
-    run_reloadable(view, config, |_| {})
+    let (_, jobs) = Jobs::new();
+    run_reloadable(view, config, jobs, |_| {})
 }
 
-/// [`run`], giving `start` the means to replace the module while the window is
-/// open. `start` is called once, before the loop begins, and would typically
-/// start a thread that watches files.
+/// [`run`], which also runs the `jobs` that other threads queue and gives `start` the
+/// means to replace the module while the window is open. `start` is called once,
+/// before the loop begins, and would typically start a thread that watches files.
 pub fn run_reloadable<S: UiState>(
     view: View<S>,
     config: WindowConfig,
+    jobs: Jobs<S>,
     start: impl FnOnce(Reloader),
 ) -> Result<(), PlatformError> {
-    let event_loop = EventLoop::<IrModule>::with_user_event()
+    let event_loop = EventLoop::<Message>::with_user_event()
         .build()
         .map_err(|e| PlatformError::EventLoop(e.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     start(Reloader(event_loop.create_proxy()));
+    let proxy = event_loop.create_proxy();
+    jobs.on_waiting(move || {
+        // It fails only once the loop has ended, and the queue closes then too.
+        let _ = proxy.send_event(Message::Jobs);
+    });
 
     warn_undrawn(&view);
     let mut host = Host {
         view,
+        jobs,
         config,
         window: None,
         surface: None,
@@ -96,6 +112,8 @@ fn warn_undrawn<S: UiState>(view: &View<S>) {
 
 struct Host<S: UiState> {
     view: View<S>,
+    /// What other threads want done to the app.
+    jobs: Jobs<S>,
     config: WindowConfig,
     window: Option<Arc<Window>>,
     surface: Option<SbSurface<Arc<Window>, Arc<Window>>>,
@@ -122,9 +140,14 @@ impl<S: UiState> Host<S> {
         event_loop.exit();
     }
 
-    /// Gives the view an event and remembers what it says needs repainting.
+    /// Gives the view an event and shows what it did.
     fn dispatch(&mut self, input: Input) {
         let update = self.view.handle(input);
+        self.show(update);
+    }
+
+    /// Reports what went wrong and remembers what needs repainting.
+    fn show(&mut self, update: Update) {
         for error in &update.errors {
             eprintln!("cindra: {error}");
         }
@@ -270,8 +293,15 @@ impl<S: UiState> Host<S> {
     }
 }
 
-impl<S: UiState> ApplicationHandler<IrModule> for Host<S> {
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, module: IrModule) {
+impl<S: UiState> ApplicationHandler<Message> for Host<S> {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, message: Message) {
+        let module = match message {
+            Message::Reload(module) => module,
+            Message::Jobs => {
+                let update = self.view.run_jobs(&self.jobs);
+                return self.show(update);
+            }
+        };
         let started = Instant::now();
         match self.view.replace_module(module) {
             Ok(update) => {
@@ -422,6 +452,9 @@ fn key_inputs(event: &KeyEvent, modifiers: ModifiersState) -> Vec<Input> {
 
     let input = match &event.logical_key {
         Key::Named(NamedKey::Tab) => Input::FocusNext,
+        // Holding it must not send a message over and over.
+        Key::Named(NamedKey::Enter) if event.repeat => return Vec::new(),
+        Key::Named(NamedKey::Enter) => Input::Enter,
         Key::Named(NamedKey::Escape) => Input::Dismiss,
         Key::Character(c) if shortcut && c.eq_ignore_ascii_case("z") => {
             Input::Edit(if select { Edit::Redo } else { Edit::Undo })

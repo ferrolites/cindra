@@ -23,7 +23,7 @@ pub(crate) struct Resolved {
 /// overflow set. And what is directly inside one must not shrink to fit: that
 /// would make every row squash instead of the list getting longer.
 pub(crate) fn place(kind: NodeKind, parent_scrolls: bool, style: &mut taffy::Style) {
-    if kind == NodeKind::Scroll {
+    if kind.scrolls() {
         style.overflow = taffy::Point {
             x: taffy::Overflow::Visible,
             y: taffy::Overflow::Scroll,

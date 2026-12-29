@@ -23,13 +23,17 @@ x-text="expr"       text of an empty element
 x-show="expr"       keep the element, hide it while false
 x-model="field"     on <input>: a text field (String), written as you type,
                     or on a checkbox a bool field
+x-stick="bottom"    on a scrolling element: stay at the end as items are added,
+                    unless the user has scrolled up. For chats and logs; its items
+                    may differ in height, and all exist, so keep it to about 1000
 :class="{ 'classes': expr }"   classes that apply while expr is true
 @click="action(args)"   call a method of the app
+@keydown.enter="action(args)"   on a text <input>: call it when Enter is pressed
 <template x-if="expr">   mount its contents while expr is true
 <template x-for="item in list" :key="item.id">   one copy per item; :key is required
 <template x-for="(item, i) in list" :key="i">   i is the position, from 0
 Not supported: x-data, x-ref, x-init, x-effect, x-transition, modifiers such as
-.debounce or .stop, style="...", other attributes.
+.debounce or .stop, other keys, style="...", other attributes.
 
 EXPRESSIONS
 Fields of the app (`name`, `user.name`, `users[i]`), loop variables, numbers,
@@ -74,7 +78,7 @@ style="...".
 
 EXAMPLE
 <main class="flex flex-col gap-2 p-4 bg-zinc-950 text-white">
-  <input id="draft" class="w-64 h-8 px-2 rounded bg-zinc-800" x-model="draft">
+  <input id="draft" class="w-64 h-8 px-2 rounded bg-zinc-800" x-model="draft" @keydown.enter="add()">
   <button class="px-3 h-8 rounded bg-blue-600 hover:bg-blue-500" @click="add()">Add</button>
   <p x-show="open" x-text="draft"></p>
   <div class="overflow-y-auto h-48 flex flex-col gap-1">

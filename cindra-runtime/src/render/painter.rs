@@ -227,7 +227,7 @@ fn scroll_clip(ui: &UiTree, id: NodeId) -> Option<IRect> {
     let mut current = ui.node(id).parent;
     while let Some(parent) = current {
         let node = ui.node(parent);
-        if node.kind == NodeKind::Scroll {
+        if node.kind.scrolls() {
             clip = match clip {
                 Some(so_far) => Some(so_far.intersect(&node.abs_rect).unwrap_or_default()),
                 None => Some(node.abs_rect),

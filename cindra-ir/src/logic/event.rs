@@ -20,6 +20,8 @@ pub struct EventBinding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     Click,
+    /// `@keydown.enter`: Enter was pressed in a text input.
+    Enter,
 }
 
 /// What an event runs.

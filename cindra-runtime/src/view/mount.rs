@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cindra_ir::{Content, FieldIdx, IrModule, LocalIdx, NodeIdx, NodeKey, NodeKind, Target};
+use cindra_ir::{Content, Event, FieldIdx, IrModule, LocalIdx, NodeIdx, NodeKey, NodeKind, Target};
 use taffy::style_helpers::length;
 
 use super::eval::{Local, Scope, fields_read};
@@ -148,7 +148,9 @@ impl Live {
         let count = module.nodes.len();
         let mut interactive = vec![false; count];
         for event in &module.events {
-            interactive[event.node.0 as usize] = true;
+            if event.event == Event::Click {
+                interactive[event.node.0 as usize] = true;
+            }
         }
         let mut text_bound = vec![false; count];
         for binding in &module.bindings {
@@ -357,7 +359,7 @@ impl Live {
             Content::Element { .. } => {
                 let id = self.alloc(position, parent, Kind::Element);
                 let tree_parent = self.tree_parent(parent);
-                let parent_scrolls = self.tree.node(tree_parent).kind == NodeKind::Scroll;
+                let parent_scrolls = self.tree.node(tree_parent).kind.scrolls();
                 let mut spec = spec(
                     &self.module,
                     &self.interactive,
@@ -380,7 +382,8 @@ impl Live {
             }
             Content::For { .. } => {
                 // Rows are only made for what is on screen when the list is
-                // directly inside a scroll container.
+                // directly inside a scroll container. That takes rows of one height,
+                // which what sticks to its end, such as a chat, seldom has.
                 let tree_parent = self.tree_parent(parent);
                 let virt =
                     (self.tree.node(tree_parent).kind == NodeKind::Scroll).then(Virt::default);

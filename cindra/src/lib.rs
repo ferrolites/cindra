@@ -38,6 +38,7 @@
 //! | Load a screen | [`ui!`] |
 //! | Open a window | [`window`] |
 //! | Keep long lists fast | [`Tracked`] |
+//! | Do slow work on another thread | [`Window::run_with`] and [`Handle`] |
 //! | Draw charts and pictures | [`Window::canvas`] and [`canvas`] |
 //!
 //! What can be written in the HTML and CSS is listed in the
@@ -130,6 +131,8 @@ pub use cindra_macros::ui_actions;
 pub use cindra_macros::ui;
 
 #[doc(inline)]
+pub use cindra_runtime::handle::Handle;
+#[doc(inline)]
 pub use cindra_runtime::reflect::Tracked;
 /// The trait that [`derive@UiState`] implements. You do not need to write it by hand.
 pub use cindra_runtime::state::UiState;
@@ -148,5 +151,5 @@ pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// What an app's source file usually needs.
 pub mod prelude {
     pub use crate::canvas::{Canvas, Color};
-    pub use crate::{Tracked, UiState, ui, ui_actions};
+    pub use crate::{Handle, Tracked, UiState, ui, ui_actions};
 }

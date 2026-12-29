@@ -7,6 +7,7 @@
 //! Debug builds are in dev mode and reload the markup file on save. Release builds
 //! show the screen compiled into them.
 
+use cindra_runtime::handle::{Handle, Jobs};
 use cindra_runtime::ir::IrModule;
 use cindra_runtime::platform::{self, WindowConfig};
 use cindra_runtime::state::UiState;
@@ -123,11 +124,60 @@ impl<S: UiState> Window<S> {
 
     /// Opens the window and runs the app until it is closed.
     pub fn run(self, state: S, ui: UiSource) -> Result {
+        self.run_with(|_| state, ui)
+    }
+
+    /// [`run`](Self::run), for an app that does work on other threads. `start` is
+    /// given a [`Handle`] to the app and makes the app, which would keep it.
+    /// To start a thread in `start` itself, write its type: `|handle: Handle<App>|`.
+    ///
+    /// ```no_run
+    /// use std::thread;
+    /// use std::time::Duration;
+    ///
+    /// use cindra::prelude::*;
+    ///
+    /// #[derive(UiState)]
+    /// struct App {
+    ///     reply: String,
+    ///     #[ui(skip)]
+    ///     handle: Handle<App>,
+    /// }
+    ///
+    /// #[ui_actions]
+    /// impl App {
+    ///     fn ask(&mut self) {
+    ///         self.reply.clear();
+    ///         let handle = self.handle.clone();
+    ///         thread::spawn(move || {
+    ///             for word in ["Hello ", "from ", "a ", "thread"] {
+    ///                 thread::sleep(Duration::from_millis(200)); // the slow part
+    ///                 if !handle.update(|app| app.reply.push_str(word)) {
+    ///                     return; // the window has closed
+    ///                 }
+    ///             }
+    ///         });
+    ///     }
+    /// }
+    ///
+    /// # fn open(ui: cindra::UiSource) -> cindra::Result {
+    /// cindra::window("Chat").run_with(
+    ///     |handle| App {
+    ///         reply: String::new(),
+    ///         handle,
+    ///     },
+    ///     ui, // ui!("ui/index.html")
+    /// )
+    /// # }
+    /// ```
+    pub fn run_with(self, start: impl FnOnce(Handle<S>) -> S, ui: UiSource) -> Result {
         let built_in = ui.module()?;
+        let (handle, jobs) = Jobs::new();
+        let state = start(handle);
 
         #[cfg(debug_assertions)]
         if self.dev_mode {
-            return crate::watch::run(state, self.config, self.canvases, ui.file, built_in);
+            return crate::watch::run(state, jobs, self.config, self.canvases, ui.file, built_in);
         }
         #[cfg(not(debug_assertions))]
         let _ = self.dev_mode;
@@ -136,7 +186,7 @@ impl<S: UiState> Window<S> {
         for (id, draw) in self.canvases {
             view.set_canvas(&id, draw);
         }
-        platform::run(view, self.config)?;
+        platform::run_reloadable(view, self.config, jobs, |_| {})?;
         Ok(())
     }
 }

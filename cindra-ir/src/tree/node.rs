@@ -31,6 +31,16 @@ pub enum NodeKind {
     Canvas,
     /// `<canvas gpu>`: the same, drawn on the GPU.
     GpuCanvas,
+    /// `x-stick="bottom"`: a [`Scroll`](Self::Scroll) that stays at its end as its
+    /// contents grow, until the user scrolls away from it.
+    StickyScroll,
+}
+
+impl NodeKind {
+    /// Whether what is inside can be scrolled.
+    pub const fn scrolls(self) -> bool {
+        matches!(self, Self::Scroll | Self::StickyScroll)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

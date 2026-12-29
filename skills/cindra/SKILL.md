@@ -110,6 +110,70 @@ cindra::window("Stats")
 - There are no images, animation or pointer positions yet, and `<canvas gpu>` does not
   run yet.
 
+## Slow work
+
+An action runs on the window's thread, so a network call or long computation in one
+freezes the window. Do it on another thread and send the result back through a
+`Handle`:
+
+```rust
+#[derive(UiState)]
+struct App {
+    reply: String,
+    busy: bool,
+    #[ui(skip)]
+    handle: Handle<App>,              // in the prelude
+}
+
+#[ui_actions]
+impl App {
+    fn ask(&mut self) {
+        if self.busy { return; }      // a second click must not start a second thread
+        self.busy = true;
+        self.reply.clear();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            for part in slow_request() {
+                // False once the window has closed.
+                if !handle.update(move |app| app.reply.push_str(&part)) { return; }
+            }
+            handle.update(|app| app.busy = false);
+        });
+    }
+}
+
+cindra::window("Ask").run_with(
+    |handle| App { reply: String::new(), busy: false, handle },
+    ui!("ui/index.html"),
+)
+```
+
+- `update` returns at once. The change runs later on the window's thread, in order,
+  and the screen follows. Keep slow work out of the closure itself.
+- Copy what the thread needs out of `self` first; the thread cannot borrow the app.
+- The list may have changed by the time a result arrives. Find the item by its id,
+  not by an index taken earlier.
+- Report failures through the handle as well, so `busy` never stays set.
+
+## Chats and logs
+
+A list that grows at the end wants `x-stick="bottom"` on its scrolling element. It stays
+at the newest item, and stops following while the user has scrolled up to read:
+
+```html
+<div id="log" class="grow overflow-y-auto flex flex-col gap-2" x-stick="bottom">
+  <template x-for="message in messages" :key="message.id">
+    <p x-text="message.text"></p>
+  </template>
+</div>
+```
+
+- Give every parent up to the root a height (`h-full`, or `grow` in a `flex flex-col`),
+  or the list grows past the window rather than scrolling.
+- Without `x-stick`, a list directly in a scrolling element needs items of one height,
+  and only the ones in view exist. With it, heights may differ but every item exists,
+  so drop the oldest once there are more than about a thousand.
+
 ## Making it look good
 
 The window is black and text is white unless you say otherwise, and no element has
@@ -142,7 +206,7 @@ classes. Start from a theme like this and name every repeated look:
   <div class="card">
     <span class="muted">Add something to remember.</span>
     <div class="flex gap-2">
-      <input class="field" x-model="draft">
+      <input class="field" x-model="draft" @keydown.enter="add()">
       <button class="btn" @click="add()"><span>Add</span></button>
     </div>
   </div>
@@ -151,6 +215,8 @@ classes. Start from a theme like this and name every repeated look:
 
 - Centre a button's label by putting it in a `<span>`, as `.btn` above expects.
 - Give an input `px-3 py-2` so its text is not against the edge.
+- Give an input that has a button beside it `@keydown.enter` with the same action.
+  The input keeps the focus, so clear its field in the action, ready for the next.
 - Sizes are logical pixels; the display's scale is applied for you.
 
 ## Working: check every change

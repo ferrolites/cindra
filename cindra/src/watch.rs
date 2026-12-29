@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use cindra_compiler::compile_file;
+use cindra_runtime::handle::Jobs;
 use cindra_runtime::ir::{FieldTable, IrModule};
 use cindra_runtime::platform::{Reloader, WindowConfig, run_reloadable};
 use cindra_runtime::state::UiState;
@@ -58,6 +59,7 @@ fn stamp(path: &Path) -> Stamp {
 /// the file cannot be read or does not compile, as on another machine.
 pub(crate) fn run<S: UiState>(
     state: S,
+    jobs: Jobs<S>,
     config: WindowConfig,
     canvases: Canvases<S>,
     file: &'static str,
@@ -76,7 +78,7 @@ pub(crate) fn run<S: UiState>(
     }
 
     eprintln!("cindra: dev mode, watching {file}");
-    run_reloadable(view, config, move |reloader| {
+    run_reloadable(view, config, jobs, move |reloader| {
         thread::spawn(move || watch(&path, watched, &table, &reloader));
     })?;
     Ok(())

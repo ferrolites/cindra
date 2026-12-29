@@ -10,6 +10,7 @@
 //! | [`state`] | How the runtime reads and calls app data |
 //! | [`reflect`] | Traits behind `#[derive(UiState)]` |
 //! | [`view`] | Mounts a module and keeps it in step with the state |
+//! | [`handle`] | Changes the app from other threads |
 //! | [`platform`] | Window and event loop; the only user of `winit` |
 //! | [`testing`] | [`testing::Headless`], a host with no window |
 //!
@@ -17,6 +18,7 @@
 //! heights in a virtual list, moving a row, `x-if` or `x-for` on the root, triple
 //! click, a blinking caret, multi-line inputs, font families and `Ctx`.
 
+pub mod handle;
 pub mod platform;
 pub mod reflect;
 pub mod render;

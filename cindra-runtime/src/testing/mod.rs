@@ -6,6 +6,7 @@ pub mod roster;
 
 use cindra_ir::{IrModule, NodeKey};
 
+use crate::handle::Jobs;
 use crate::render::Surface;
 use crate::state::UiState;
 use crate::ui::{Canvas, IRect, Node};
@@ -160,6 +161,15 @@ impl<S: UiState> Headless<S> {
     pub fn change(&mut self, change: impl FnOnce(&mut S)) -> &Update {
         change(self.view.state_mut());
         self.last = self.view.state_changed();
+        if let Some(damage) = self.last.damage {
+            self.view.paint(&mut self.surface, damage);
+        }
+        &self.last
+    }
+
+    /// Runs the jobs queued so far, as a window does when it is woken.
+    pub fn run_jobs(&mut self, jobs: &Jobs<S>) -> &Update {
+        self.last = self.view.run_jobs(jobs);
         if let Some(damage) = self.last.damage {
             self.view.paint(&mut self.surface, damage);
         }

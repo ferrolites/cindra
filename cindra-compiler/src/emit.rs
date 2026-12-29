@@ -142,10 +142,24 @@ impl Emitter<'_> {
             _ if is_canvas => NodeKind::Canvas,
             (true, _) if is_checkbox => NodeKind::Checkbox,
             (true, _) => NodeKind::TextInput,
+            (false, true) if element.attribute("x-stick").is_some() => NodeKind::StickyScroll,
             (false, true) => NodeKind::Scroll,
             (false, false) => NodeKind::Box,
         };
-        if kind == NodeKind::Scroll && !element.text.is_empty() {
+        match element.attribute("x-stick") {
+            Some(edge) if edge != "bottom" => {
+                return Err(self.error(
+                    element,
+                    "write `x-stick=\"bottom\"`; there is no other edge",
+                ));
+            }
+            Some(_) if !kind.scrolls() => {
+                let why = "`x-stick` goes on an element that scrolls; add `overflow-y-auto`";
+                return Err(self.error(element, why));
+            }
+            _ => {}
+        }
+        if kind.scrolls() && !element.text.is_empty() {
             return Err(self.error(element, "a scrolling element cannot hold text directly"));
         }
 
@@ -163,7 +177,7 @@ impl Emitter<'_> {
         if bound_text && !(element.text.is_empty() && element.children.is_empty()) {
             return Err(self.error(element, "an element with `x-text` must be empty"));
         }
-        if bound_text && (is_input || kind == NodeKind::Scroll) {
+        if bound_text && (is_input || kind.scrolls()) {
             return Err(self.error(element, "`x-text` cannot go on this element"));
         }
         let text = (!element.text.is_empty()).then(|| self.string(&element.text));
@@ -220,10 +234,19 @@ impl Emitter<'_> {
                 "x-text" if element.name == "canvas" => {
                     "`x-text` cannot go on a <canvas>".to_string()
                 }
-                "class" | "id" | "x-text" | "x-show" | ":class" | "@click" => continue,
+                "class" | "id" | "x-text" | "x-show" | "x-stick" | ":class" | "@click" => continue,
                 "gpu" if element.name == "canvas" => continue,
                 "x-model" if element.name == "input" => continue,
                 "x-model" => "`x-model` goes on an <input>".to_string(),
+                "@keydown.enter"
+                    if element.name == "input" && element.attribute("type") != Some("checkbox") =>
+                {
+                    continue;
+                }
+                "@keydown.enter" => "`@keydown.enter` goes on a text <input>".to_string(),
+                n if n.starts_with("@keydown") => {
+                    format!("`{n}` is not supported yet; the only key is `@keydown.enter`")
+                }
                 "x-if" | "x-for" | ":key" => format!("`{name}` goes on a <template>"),
                 n if n.starts_with("x-model.") || n.starts_with("@click.") => {
                     format!("modifiers are not supported yet: `{n}`")
@@ -305,11 +328,16 @@ impl Emitter<'_> {
                         self.bind(node, Target::Class(style), condition);
                     }
                 }
-                "@click" => {
+                "@click" | "@keydown.enter" => {
+                    let event = if name == "@click" {
+                        Event::Click
+                    } else {
+                        Event::Enter
+                    };
                     let (action, arguments) = self.parser(element, value)?.call().map_err(fail)?;
                     self.module.events.push(EventBinding {
                         node,
-                        event: Event::Click,
+                        event,
                         action: Action::Call(ActionIdx(action as u32), arguments),
                     });
                 }

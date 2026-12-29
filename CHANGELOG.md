@@ -15,13 +15,21 @@ any release may break the API.
 - `<canvas gpu id="...">` in markup: an area the app will draw on the GPU. It
   compiles, but the runtime refuses to mount it until GPU drawing is built.
 - `Painter::set_layered`, which leaves a see-through hole for a GPU canvas.
+- `Handle` changes the app from any thread and updates the screen. `Window::run_with`
+  gives it to the app as it is made. A burst of changes is laid out once.
+- `@keydown.enter="action()"` on a text input runs an action when Enter is pressed.
+- `x-stick="bottom"` on a scrolling element keeps it at its end as items arrive, unless
+  the user has scrolled up. Its items may differ in height.
+- `Headless::run_jobs`, for testing apps that use a `Handle`.
 - `Headless::canvas` and `Headless::reload` for tests.
 
 ### Changed
 
-- IR version 3. `NodeKind` has `Canvas` and `GpuCanvas`.
+- IR version 3. `NodeKind` has `Canvas` and `GpuCanvas`, and `Event` has `Enter`.
+  `NodeKind` also has `StickyScroll`.
 - `cindra::Window` has the app's type as a parameter, which `run` works out.
 - `Work` counts `canvases`.
+- `platform::run_reloadable` takes the `Jobs` that handles queue.
 
 ## [0.2.0] - 2026-12-21
 

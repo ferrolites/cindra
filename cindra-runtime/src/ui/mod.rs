@@ -132,7 +132,7 @@ impl UiTree {
     pub fn set_scroll(&mut self, id: NodeId, offset: i32) -> bool {
         let node = self.arena.node_mut(id);
         let offset = offset.clamp(0, node.scroll_max);
-        if node.kind != NodeKind::Scroll || node.scroll == offset {
+        if !node.kind.scrolls() || node.scroll == offset {
             return false;
         }
         node.scroll = offset;
@@ -149,7 +149,7 @@ impl UiTree {
         let mut current = self.hit_test(x, y);
         while let Some(id) = current {
             let node = self.arena.node(id);
-            if node.kind == NodeKind::Scroll && node.scroll_max > 0 {
+            if node.kind.scrolls() && node.scroll_max > 0 {
                 let target = node.scroll + dy;
                 return self.set_scroll(id, target);
             }
@@ -258,6 +258,13 @@ impl UiTree {
         }
         let rect = node.abs_rect;
         self.damage.add(rect);
+    }
+
+    /// Whether the focused input holds an input method's unfinished text.
+    pub fn is_composing(&self) -> bool {
+        self.focus
+            .and_then(|id| self.arena.node(id).text.as_ref())
+            .is_some_and(|block| block.is_composing())
     }
 
     /// Types an input method's finished text into the focused input. Returns the

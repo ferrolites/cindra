@@ -45,6 +45,7 @@ UI files are valid HTML with Alpine-style attributes and Tailwind-style utility 
 | `x-if` | `<template x-if="cond">` | Node is unmounted when false |
 | `x-for` | `<template x-for="user in users" :key="user.id">` and `(user, i) in users` | `:key` is required (compile error without it); virtualizes inside scroll containers |
 | `x-model` | `x-model="search"` with `.lazy` and `.debounce` | Writes back to the field; never writes mid-IME-composition |
+| `x-stick` | `x-stick="bottom"` | On a scroll container: stays at the end as contents grow, until the user scrolls away. Not virtualized, so rows may differ in height |
 | `:attr` | `:class`, `:disabled`, `:src`, and other attributes | `:class` accepts an object form: `:class="{ 'border-blue-500': active }"` |
 | `@event` | `@click="select_user(user.id)"` | Calls a Rust action; modifiers `.prevent`, `.stop`, `.outside`, and key names like `@keydown.enter` |
 | `x-transition` | `.opacity`, `.scale.80`, `.duration.200ms` | Modifier form only, run on a compositor layer where available |

@@ -50,7 +50,14 @@ impl Retained {
             if tree.focus() == Some(id) {
                 retained.focus = Some(place);
             }
-            if tree.node(id).kind == NodeKind::Scroll && tree.scroll(id) != 0 {
+            // Where a new container starts needs no keeping: a plain one at the top,
+            // and one that sticks to its end there, however long it now is.
+            let node = tree.node(id);
+            let as_new = match node.kind {
+                NodeKind::StickyScroll => node.follows_end(),
+                _ => node.scroll == 0,
+            };
+            if !as_new {
                 retained.scrolls.push((place, tree.scroll(id)));
             }
             if let Some(memory) = tree.take_input(id, modelled.contains(&id)) {
