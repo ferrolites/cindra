@@ -15,7 +15,9 @@ No dates, and the order can change.
 - `<canvas gpu>`, and pointer input on a canvas
 - [x] Components
 - Computed methods
-- [Extensions](TechSpecs.md): UI libraries and native elements from crates
+- [x] Components from crates
+- Text with more than one style, then markdown in a crate
+- Native elements from crates ([section 12 of the spec](TechSpecs.md))
 - Themes that change while the app runs
 - [x] Updating the screen from background work
 - Accessibility

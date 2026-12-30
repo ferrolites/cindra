@@ -13,7 +13,7 @@ This toolkit bets on four choices made together: a strict HTML/CSS subset with A
 | IR format and schema hash | Frozen in shape, details open | Layout of the field table may change after the first slice |
 | Memory, repaint and latency targets | Provisional | Unproven until Phase 1 benchmarks |
 | Tiling, compositor offload, popup surfaces | Provisional | Platform behavior must be measured |
-| Extensions (section 12) | Proposed | Only components inside a project are built |
+| Extensions (section 12) | Proposed | Components, events and library crates are built; the rest is not |
 
 ### Targets
 
@@ -67,13 +67,13 @@ Expressions allow field paths (`user.name`), literals (number, string, bool), `!
 
 Any file in `ui/components/`, the folder `components` next to the screen, registers by filename as a kebab-case custom element, so `user-card.html` becomes `<user-card></user-card>`. Closing tags are required: HTML parsers ignore `/>` on non-void tags and lowercase tag names, so `<UserCard />` would swallow the siblings after it. Components flatten into the parent tree during preprocessing, so no component instance exists at runtime.
 
-- **Explicit props:** a `<ui-props>` element at the top of the file declares each prop and its default. It is stripped when flattening. Using an undeclared name, or omitting a required prop, is a compile error with a typo suggestion.
-- **Giving a prop:** `:name="user.name"` is an expression and `name="Ada"` is text, as on any element. A default in `<ui-props>` is an expression of literals, so text needs quotes: `role="'Guest'"`. A prop with no default must be given.
+- **Explicit props:** a `<props>` element at the top of the file declares each prop and its default. It is stripped when flattening. Using an undeclared name, or omitting a required prop, is a compile error with a typo suggestion.
+- **Giving a prop:** `:name="user.name"` is an expression and `name="Ada"` is text, as on any element. A default in `<props>` is an expression of literals, so text needs quotes: `role="'Guest'"`. A prop with no default must be given.
 - **Scope isolation:** inside a component, only declared props are visible. `App` fields are not, so a prop called `name` can never silently read an `App` field called `name`.
 - **AST-level substitution:** the preprocessor substitutes a prop's expression as an AST node, never as text, so `!active` with `active="selected_id == user.id"` keeps correct precedence.
 - **Slots:** `<slot></slot>` is the default slot, named slots use the standard HTML `slot="actions"` attribute, and content inside `<slot>` is the fallback. Slot content is evaluated in the caller's scope.
 - **Attribute fallthrough:** `class`, `:class`, `id` and `@event` attributes on the component tag merge onto its root element. The tag's classes come last, so they win, and its `id` replaces the root's. The same event on both is an error.
-- **Actions:** a component cannot call one, since it does not see `App`. Put the event on the tag or the button in a slot. Section 12 proposes events that a component declares.
+- **Actions:** a component cannot call one, since it does not see `App`. Put the event on the tag or the button in a slot. A component can also declare events; see section 12.
 - **Style sheets:** a screen and its components share one set of class names, as on a web page. A component may link sheets of its own.
 - **No recursion:** a component that contains itself, directly or through another, is a compile error.
 - **Class conflicts:** `:class` wins over static classes, and among static classes the rightmost wins. This is deterministic and deliberately simpler than real Tailwind, where stylesheet order decides.
@@ -83,7 +83,7 @@ Any file in `ui/components/`, the folder `components` next to the screen, regist
 `ui/components/user-card.html`:
 
 ```html
-<ui-props name role active="false"></ui-props>
+<props name role active="false"></props>
 <div
   class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between"
   :class="{ 'border-blue-500': active }">
@@ -268,7 +268,7 @@ These are not blockers for starting Phase 1. Each should be answered by the slic
 
 ## 12. Extensions
 
-**Status: proposed.** Only step 1 of the build order, components inside a project, is built. Syntax and names can still change.
+**Status: proposed.** Steps 1 and 2 of the build order are built: components inside a project, and components, events and state types from crates. Syntax and names can still change.
 
 A small core and extensions in ordinary crates. A feature that serves one purpose, such as markdown, a code editor or a map, belongs in a crate and not in a new directive. The core only gains general building blocks that many crates can use.
 
@@ -293,8 +293,10 @@ The library says where its components are in its own `Cargo.toml`:
 ```toml
 [package.metadata.cindra]
 prefix = "rich"
-components = "ui/components"
+components = "ui/components"   # the default
 ```
+
+The prefix is lowercase letters and digits. A crate with only state types writes a prefix as well.
 
 The app adds the crate as a dependency, and each screen that uses it links it:
 
@@ -302,24 +304,26 @@ The app adds the crate as a dependency, and each screen that uses it links it:
 <link rel="components" href="cindra-rich">
 ```
 
+- **Link:** only a screen links crates. The app's own components can then use them too. A library uses only its own components for now, not those of a further crate.
 - **Prefix:** every component of a library is used with its prefix, so `markdown.html` becomes `<rich-markdown></rich-markdown>`. The library's own files use the prefix as well. Two linked libraries with the same prefix are a compile error.
 - **Styles:** a library component links its own sheets. Their class names apply only inside that library, and the app's class names do not reach into it.
-- **Theming:** CSS variables are the exception and are shared. A library declares defaults that start with its prefix, such as `--rich-code-background`, and the app can override them in its own `:root`.
-- **Finding the crate:** `ui!` asks Cargo where the dependency is, and hands the result to dev mode and `cindra check`, so all three load the same files. How to ask is an open question below.
+- **Theming:** CSS variables are the exception and are shared. A library declares defaults that start with its prefix, such as `--rich-code-background`, and the app can override them in its own `:root`. A library variable without the prefix is a compile error.
+- **Finding the crate:** `ui!` and `cindra check` run `cargo metadata`, and `ui!` hands the result to dev mode. It takes about 0.4 s on Windows (2026-12-30), so Cargo is asked only when a screen links a crate or a field has a type that is not the app's, and once for all the screens of a crate. A crate linked while the app runs needs a rebuild.
+- **Examples:** a library with components can link itself, so its own examples work.
 - **Hot reload:** dev mode watches library files too, which matters when a library is a path dependency being worked on.
 
 ### Additions to components
 
 Section 4 describes components inside one project. Libraries need two more rules:
 
-- **Events:** a component cannot see `App`, so it cannot call an action by name. It declares the events it sends as `<ui-props blocks @copy>` and sends one with `@click="copy(block.source)"`. The app connects it with `@copy="copy_code($event)"`, where `$event` is the value sent. `$event` is an addition to the expression grammar, allowed only there. An event carries at most one value.
+- **Events:** a component cannot see `App`, so it cannot call an action by name. It declares the events it sends as `<props blocks @copy>` and sends one with `@click="copy(block.source)"`. The app connects it with `@copy="copy_code($event)"`, where `$event` is the value sent. `$event` is an addition to the expression grammar, allowed only there. An event carries at most one value. A tag that does not handle an event ignores it, and `@click` and `@keydown` cannot be declared, since on a tag they go to the root element.
 - **Nested data:** a component cannot contain itself, so a list inside a list is passed as a flat list with a depth.
 
 Props are checked after substitution. A component that reads `block.text` works with any struct that has a `text` field of the right type, and the error otherwise names the missing field.
 
 ### State types from a library
 
-`ui!` reads the field table from Rust source, and today it reads only the app's own `src/`. A field of type `Vec<cindra_rich::Block>` is therefore an error. For every linked library, it must also read that crate's source for structs that derive `UiState`. Structs are looked up by their last name today, so this lookup also has to tell `my_app::Block` from `cindra_rich::Block`.
+`ui!` reads the field table from Rust source. A type that the app does not have is looked for in the source of the crates with `[package.metadata.cindra]` that it depends on, linked by the screen or not. `cindra_rich::Block` and an imported `Block` both work, next to a `Block` of the app's own if the path is written out. A renamed import does not work, nor does a type that the library itself takes from a further crate.
 
 The `#[ui_actions]` block is always the app's. A library offers plain functions and methods for the app to call.
 
@@ -367,7 +371,7 @@ pub fn markdown(source: &str) -> Vec<Block>;
 `ui/components/markdown.html`, shortened to code and plain paragraphs:
 
 ```html
-<ui-props blocks @copy></ui-props>
+<props blocks @copy></props>
 <div class="flex flex-col gap-2">
   <template x-for="block in blocks" :key="block.id">
     <div>
@@ -398,7 +402,7 @@ Block ids must stay the same while a reply streams in, so finished blocks keep t
 A library declares a native element with a component file that holds `<ui-native>`, so props, events and prefixes work as for any other component:
 
 ```html
-<ui-props lat lng zoom="3" @pick></ui-props>
+<props lat lng zoom="3" @pick></props>
 <ui-native></ui-native>
 ```
 
@@ -442,16 +446,15 @@ Each step is useful by itself and can be released alone.
 
 | Step | Done when |
 | --- | --- |
-| 1. Components in a project (built, not released) | The example in section 4 compiles, apart from its computed list, `placeholder` and `.debounce`, errors point at the component's file, and editing a component reloads it |
-| 2. Components from a crate | A path dependency and a crates.io dependency both work in dev, release and `cindra check`; events and prefixes work |
+| 1. Components in a project (built) | The example in section 4 compiles, apart from its computed list, `placeholder` and `.debounce`, errors point at the component's file, and editing a component reloads it |
+| 2. Components from a crate (built) | A path dependency and a crates.io dependency both work in dev, release and `cindra check`; events and prefixes work |
 | 3. `RichText` | A wrapped paragraph with every style draws correctly, and plain `String` text is no slower than before |
 | 4. `cindra-rich` | The chat example streams a long markdown reply, with the cost of each update measured |
 | 5. Native elements | The three elements above exist, and the trait has survived all of them |
 
 ### Open questions
 
-- **Finding a crate's folder:** `cargo metadata` gives it, but it starts a process on every `ui!` build. On Windows (2026-12-29) it took about 0.4 s for this repository and for a small app, and 2 to 4 s the first time. It can also fail offline. Options are caching the answer until `Cargo.lock` changes, or a build script in the app. To be decided at the start of step 2.
-- **Event syntax:** is `@copy` inside `<ui-props>` clear enough, and is one value enough?
+- **Events with one value:** is one enough, or will a library need more?
 - **Colors in `RichText`:** a color chosen in Rust ignores the app's theme. Should a style be able to name a CSS variable instead?
 - **Loops inside loops:** blocks inside messages need an `x-for` inside an `x-for`. The compiler accepts it, but no test covers it yet, and its cost while streaming is unmeasured.
 - **Variable heights:** a list that is virtualized assumes rows of equal height, which markdown does not have. Long chats are not virtualized until that changes.

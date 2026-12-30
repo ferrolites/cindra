@@ -9,15 +9,23 @@ any release may break the API.
 ### Added
 
 - Components: `components/user-card.html` next to a screen is `<user-card></user-card>`
-  in it. `<ui-props>` declares what it takes, with defaults, and `<slot>` is where the
+  in it. `<props>` declares what it takes, with defaults, and `<slot>` is where the
   contents of the tag go. `class`, `:class`, `id` and events on the tag go to its root.
   They are compiled into the screen, so nothing of them is left while the app runs.
+- Components can send events: `<props @copy>` declares one, `@click="copy(text)"`
+  inside sends it, and `@copy="save($event)"` on the tag handles it.
+- Components from other crates. A crate names its prefix in `[package.metadata.cindra]`,
+  a screen links it with `<link rel="components" href="crate-name">`, and its
+  `note-list.html` is then `<prefix-note-list>`. Its class names stay its own, and its
+  variables can be set by the app.
+- Fields can hold types that such a crate derives `UiState` for.
 - Dev mode reloads components, and one that was missing once it is made.
-- `cindra_compiler::components_folder`.
+- `cindra_compiler`: `components_folder`, `Crates`, `UiCrate` and `compile_file_with`.
 - The `team` example.
 
 ### Changed
 
+- `cindra_compiler::table_from_project` takes the project's `Crates`.
 - `Compiled::files` lists components between the screen and the style sheets.
 
 ## [0.3.0] - 2026-12-29
