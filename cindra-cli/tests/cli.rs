@@ -78,11 +78,11 @@ fn check_reads_components_and_says_which_file_is_wrong() {
     );
     let card = folder.join("ui/components/my-card.html");
     fs::create_dir_all(card.parent().unwrap()).unwrap();
-    fs::write(&card, r#"<ui-props n></ui-props><p x-text="n"></p>"#).unwrap();
+    fs::write(&card, r#"<props n></props><p x-text="n"></p>"#).unwrap();
     let output = cindra(&folder, &["check"]);
     assert!(output.status.success(), "{output:?}");
 
-    fs::write(&card, r#"<ui-props n></ui-props><p x-text="m"></p>"#).unwrap();
+    fs::write(&card, r#"<props n></props><p x-text="m"></p>"#).unwrap();
     let output = cindra(&folder, &["check"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);

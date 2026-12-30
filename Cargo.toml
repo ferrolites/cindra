@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "cindra",
+    "cindra/tests/kit",
     "cindra-cli",
     "cindra-compiler",
     "cindra-ir",

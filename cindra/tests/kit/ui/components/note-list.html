@@ -1,0 +1,7 @@
+<props notes @pick @cleared></props>
+<div>
+  <template x-for="note in notes" :key="note.id">
+    <kit-note-card :note="note" @open="pick($event)"><slot></slot></kit-note-card>
+  </template>
+  <button id="clear" class="w-16 h-8" @click="cleared()"><span>Clear</span></button>
+</div>

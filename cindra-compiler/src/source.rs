@@ -1,29 +1,45 @@
 //! Reads the app's field table from Rust source.
 //!
 //! It must match what the derive builds; the schema hash catches a mismatch. Type
-//! aliases and macro-made types are not understood.
+//! aliases, renamed imports and macro-made types are not understood.
+//!
+//! A type may come from one of the project's [`Crates`], whose source is then read
+//! as well.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use cindra_ir::{ActionDef, FieldDef, FieldTable, StructDef, StructIdx, Type};
 use syn::{
     Attribute, Fields, FnArg, GenericArgument, ImplItem, Item, ItemImpl, ItemStruct, PathArguments,
 };
 
-/// What was found in the source.
+use crate::crates::{Crates, UiCrate};
+
+/// What was found in the source of one crate.
 #[derive(Default)]
 struct Found {
     /// Structs with `derive(UiState)`, by name.
     structs: HashMap<String, ItemStruct>,
     /// `#[ui_actions]` blocks.
     actions: Vec<ItemImpl>,
+    /// Modules, which a path may start with.
+    modules: HashSet<String>,
 }
+
+/// Which crate a struct is in: `None` for the app, or a position in the project's
+/// crates.
+type Owner = Option<usize>;
 
 /// The field table of the app in `sources`, one string for each file. The app is
 /// the struct that has the `#[ui_actions]` block.
 pub fn table_from_source(sources: &[&str]) -> Result<FieldTable, String> {
+    table_with(sources, Some(&Crates::none())).map(|(table, _)| table)
+}
+
+fn read(sources: &[&str]) -> Result<Found, String> {
     let mut found = Found::default();
     for source in sources {
         let file = syn::parse_file(source).map_err(|error| {
@@ -32,7 +48,16 @@ pub fn table_from_source(sources: &[&str]) -> Result<FieldTable, String> {
         })?;
         collect(file.items, &mut found)?;
     }
+    Ok(found)
+}
 
+/// The table, and the files of other crates that were read for it. Without `crates`,
+/// a type that may be from one is an error.
+fn table_with(
+    sources: &[&str],
+    crates: Option<&Crates>,
+) -> Result<(FieldTable, Vec<PathBuf>), String> {
+    let found = read(sources)?;
     let [block] = found.actions.as_slice() else {
         return Err(match found.actions.len() {
             0 => "no `#[ui_actions]` block found; the app struct needs one".to_string(),
@@ -43,10 +68,13 @@ pub fn table_from_source(sources: &[&str]) -> Result<FieldTable, String> {
 
     let mut builder = Builder {
         found: &found,
+        crates,
+        others: HashMap::new(),
+        files: Vec::new(),
         structs: Vec::new(),
         known: HashMap::new(),
     };
-    builder.structure(&root)?;
+    builder.structure(&root, None)?;
 
     let mut actions = Vec::new();
     for item in &block.items {
@@ -56,7 +84,7 @@ pub fn table_from_source(sources: &[&str]) -> Result<FieldTable, String> {
         let mut params = Vec::new();
         for input in method.sig.inputs.iter().skip(1) {
             if let FnArg::Typed(typed) = input {
-                params.push(builder.ty(&typed.ty)?);
+                params.push(builder.ty(&typed.ty, None)?);
             }
         }
         actions.push(ActionDef {
@@ -65,10 +93,11 @@ pub fn table_from_source(sources: &[&str]) -> Result<FieldTable, String> {
         });
     }
 
-    Ok(FieldTable {
+    let table = FieldTable {
         structs: builder.structs.into_iter().flatten().collect(),
         actions,
-    })
+    };
+    Ok((table, builder.files))
 }
 
 /// Gathers the structs and action blocks, looking into inline modules.
@@ -95,6 +124,7 @@ fn collect(items: Vec<Item>, found: &mut Found) -> Result<(), String> {
                 found.actions.push(block);
             }
             Item::Mod(module) => {
+                found.modules.insert(module.ident.to_string());
                 if let Some((_, items)) = module.content {
                     collect(items, found)?;
                 }
@@ -162,19 +192,115 @@ fn last_name(ty: &syn::Type) -> Option<String> {
 
 struct Builder<'a> {
     found: &'a Found,
+    crates: Option<&'a Crates>,
+    /// The crates read so far.
+    others: HashMap<usize, Rc<Found>>,
+    /// Their files.
+    files: Vec<PathBuf>,
     structs: Vec<Option<StructDef>>,
-    known: HashMap<String, u32>,
+    known: HashMap<(Owner, String), u32>,
 }
 
-impl Builder<'_> {
-    fn structure(&mut self, name: &str) -> Result<Type, String> {
-        if let Some(&at) = self.known.get(name) {
+impl<'a> Builder<'a> {
+    /// Where the struct that `path` names in the source of `within` is.
+    fn owner(&mut self, path: &syn::Path, name: &str, within: Owner) -> Result<Owner, String> {
+        // A crate's types are its own or the basic ones. Those it takes from further
+        // crates are not followed.
+        if within.is_some() {
+            return Ok(within);
+        }
+        let first = path
+            .segments
+            .first()
+            .map(|segment| segment.ident.to_string());
+        let first = first.filter(|_| path.segments.len() > 1);
+        let is_here = first
+            .as_ref()
+            .is_none_or(|first| first == "crate" || first == "self" || first == "super")
+            || first
+                .as_ref()
+                .is_some_and(|first| self.found.modules.contains(first));
+        if is_here && self.found.structs.contains_key(name) {
+            return Ok(None);
+        }
+
+        let Some(crates) = self.crates else {
+            return Err(format!("`{name}` may be a type of another crate"));
+        };
+        let all = match crates.all() {
+            Ok(all) => all,
+            // It was only the path that looked like one of a crate.
+            Err(_) if self.found.structs.contains_key(name) => return Ok(None),
+            Err(why) => {
+                return Err(format!(
+                    "`{name}` is not a type of the app, and its crates cannot be read: {why}"
+                ));
+            }
+        };
+        if let Some(at) = all
+            .iter()
+            .position(|known| Some(&known.ident) == first.as_ref())
+        {
+            return Ok(Some(at));
+        }
+        if self.found.structs.contains_key(name) {
+            return Ok(None);
+        }
+        // It was brought in with `use`, or is not known at all.
+        let mut having = Vec::new();
+        for at in 0..all.len() {
+            if self.source_of(at)?.structs.contains_key(name) {
+                having.push(at);
+            }
+        }
+        match having.as_slice() {
+            [] => Ok(None),
+            [at] => Ok(Some(*at)),
+            [one, ..] => Err(format!(
+                "more than one crate has a type `{name}`; write which, as in `{}::{name}`",
+                all[*one].ident
+            )),
+        }
+    }
+
+    fn crate_at(&self, at: usize) -> Result<&'a UiCrate, String> {
+        let crates = self.crates.ok_or("no crates were given")?;
+        Ok(&crates.all()?[at])
+    }
+
+    /// What is in the source of crate number `at`.
+    fn source_of(&mut self, at: usize) -> Result<Rc<Found>, String> {
+        if let Some(found) = self.others.get(&at) {
+            return Ok(Rc::clone(found));
+        }
+        let from = self.crate_at(at)?;
+        let mut files = Vec::new();
+        rust_files(&from.source, &mut files);
+        files.sort();
+        let texts = read_all(&files)?;
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let found = read(&texts).map_err(|why| format!("in the crate `{}`: {why}", from.name))?;
+        self.files.extend(files);
+        let found = Rc::new(found);
+        self.others.insert(at, Rc::clone(&found));
+        Ok(found)
+    }
+
+    fn structure(&mut self, name: &str, owner: Owner) -> Result<Type, String> {
+        let id = (owner, name.to_string());
+        if let Some(&at) = self.known.get(&id) {
             return Ok(Type::Struct(StructIdx(at)));
         }
-        let Some(item) = self.found.structs.get(name) else {
+        let other = owner.map(|at| self.source_of(at)).transpose()?;
+        let found = other.as_deref().unwrap_or(self.found);
+        let Some(item) = found.structs.get(name) else {
+            let whose = match owner {
+                Some(at) => format!("in the crate `{}`: ", self.crate_at(at)?.name),
+                None => String::new(),
+            };
             return Err(format!(
-                "`{name}` is not a type markup knows; derive UiState on it, or mark the field \
-                 `#[ui(skip)]`"
+                "{whose}`{name}` is not a type markup knows; derive UiState on it, or mark the \
+                 field `#[ui(skip)]`"
             ));
         };
         let Fields::Named(named) = &item.fields else {
@@ -182,7 +308,7 @@ impl Builder<'_> {
         };
 
         let at = self.structs.len() as u32;
-        self.known.insert(name.to_string(), at);
+        self.known.insert(id, at);
         self.structs.push(None);
         let mut fields = Vec::new();
         for field in &named.named {
@@ -192,7 +318,7 @@ impl Builder<'_> {
             let ident = ident.to_string();
             fields.push(FieldDef {
                 name: ident.trim_start_matches("r#").to_string(),
-                ty: self.ty(&field.ty)?,
+                ty: self.ty(&field.ty, owner)?,
             });
         }
         self.structs[at as usize] = Some(StructDef {
@@ -202,12 +328,14 @@ impl Builder<'_> {
         Ok(Type::Struct(StructIdx(at)))
     }
 
-    fn ty(&mut self, ty: &syn::Type) -> Result<Type, String> {
-        let segment = match ty {
-            syn::Type::Path(path) => path.path.segments.last(),
+    /// The type written as `ty` in the source of `within`.
+    fn ty(&mut self, ty: &syn::Type, within: Owner) -> Result<Type, String> {
+        let path = match ty {
+            syn::Type::Path(path) => Some(&path.path),
             _ => None,
         };
-        let Some(segment) = segment else {
+        let Some((path, segment)) = path.and_then(|path| Some((path, path.segments.last()?)))
+        else {
             return Err("only named types can be used in state and actions".to_string());
         };
         let name = segment.ident.to_string();
@@ -233,10 +361,13 @@ impl Builder<'_> {
             ("i64" | "isize", None) => int(true, 64),
             ("f32" | "f64", None) => Ok(Type::Float),
             ("String", None) => Ok(Type::Str),
-            ("Option", Some(inner)) => Ok(Type::Option(Box::new(self.ty(inner)?))),
-            ("Vec", Some(inner)) => Ok(Type::List(Box::new(self.ty(inner)?))),
-            ("Tracked", Some(inner)) => self.ty(inner),
-            (name, None) => self.structure(name),
+            ("Option", Some(inner)) => Ok(Type::Option(Box::new(self.ty(inner, within)?))),
+            ("Vec", Some(inner)) => Ok(Type::List(Box::new(self.ty(inner, within)?))),
+            ("Tracked", Some(inner)) => self.ty(inner, within),
+            (name, None) => {
+                let owner = self.owner(path, name, within)?;
+                self.structure(name, owner)
+            }
             (name, Some(_)) => Err(format!("`{name}<..>` is not a type markup knows")),
         }
     }
@@ -244,19 +375,12 @@ impl Builder<'_> {
 
 /// The app's field table and the files it came from: the one file `caller` if that
 /// holds the whole app, otherwise `caller` and every `.rs` file under
-/// `source_folder`.
+/// `source_folder`. Types that are in neither are looked for in `crates`.
 pub fn table_from_project(
     caller: Option<&Path>,
     source_folder: &Path,
+    crates: &Crates,
 ) -> Result<(FieldTable, Vec<PathBuf>), String> {
-    // An app in one file, as examples are, is not mixed up with the crate's own.
-    if let Some(file) = caller
-        && let Ok(text) = fs::read_to_string(file)
-        && let Ok(table) = table_from_source(&[&text])
-    {
-        return Ok((table, vec![file.to_path_buf()]));
-    }
-
     let mut files = Vec::new();
     rust_files(source_folder, &mut files);
     if let Some(file) = caller
@@ -266,16 +390,36 @@ pub fn table_from_project(
     }
     files.sort();
 
-    let texts = files
-        .iter()
-        .map(|file| {
-            fs::read_to_string(file)
-                .map_err(|error| format!("cannot read {}: {error}", file.display()))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let table = table_from_source(&texts)?;
-    Ok((table, files))
+    // An app in one file, as examples are, is not mixed up with the crate's own.
+    let alone = caller
+        .filter(|file| file.is_file())
+        .map(|file| vec![file.to_path_buf()]);
+    let table = |files: &[PathBuf], crates: Option<&Crates>| {
+        let texts = read_all(files)?;
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let (table, others) = table_with(&texts, crates)?;
+        Ok((table, [files, &others].concat()))
+    };
+    let first = |files: &Option<Vec<PathBuf>>, crates: Option<&Crates>| {
+        files.as_ref().and_then(|files| table(files, crates).ok())
+    };
+
+    // Other crates come last, since Cargo has to be asked for them. The file alone
+    // comes after the project then: a type it takes from another module could be
+    // mistaken for one of theirs.
+    if let Some(found) = first(&alone, None) {
+        return Ok(found);
+    }
+    table(&files, None)
+        .or_else(|_| table(&files, Some(crates)))
+        .or_else(|why: String| first(&alone, Some(crates)).ok_or(why))
+}
+
+fn read_all(files: &[PathBuf]) -> Result<Vec<String>, String> {
+    let read = |file: &PathBuf| {
+        fs::read_to_string(file).map_err(|error| format!("cannot read {}: {error}", file.display()))
+    };
+    files.iter().map(read).collect()
 }
 
 fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {

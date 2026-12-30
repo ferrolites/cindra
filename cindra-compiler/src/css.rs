@@ -83,6 +83,16 @@ impl Sheet {
         Ok(())
     }
 
+    /// Every variable declared so far.
+    pub fn variables(&self) -> &HashMap<String, String> {
+        &self.variables
+    }
+
+    /// Replaces the variables that rules added after this can use.
+    pub fn set_variables(&mut self, variables: HashMap<String, String>) {
+        self.variables = variables;
+    }
+
     /// Adds the class to `out`, if the sheets define it.
     pub fn apply(&self, class: &str, out: &mut Classes) -> bool {
         let Some(rule) = self.rules.get(class) else {

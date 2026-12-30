@@ -44,11 +44,12 @@ fn main() -> ExitCode {
 
 /// Checks every file, so one run shows all the mistakes.
 fn check(files: &[PathBuf], src: &Path) -> Result<(), String> {
-    let (table, _) = cindra_compiler::table_from_project(None, src)
+    let crates = cindra_compiler::Crates::of_project(src);
+    let (table, _) = cindra_compiler::table_from_project(None, src, &crates)
         .map_err(|error| format!("{}: {error}", src.display()))?;
     let mut failed = 0;
     for file in files {
-        match cindra_compiler::compile_file(file, &table) {
+        match cindra_compiler::compile_file_with(file, &table, &crates) {
             Ok(_) => println!("{}: ok", file.display()),
             Err(error) => {
                 eprintln!("{}", error.located(file));

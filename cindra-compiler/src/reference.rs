@@ -77,14 +77,18 @@ pub fn reference() -> String {
         "COMPONENTS",
         "components/user-card.html, next to the screen, is <user-card></user-card> in it. The\n\
          name needs a `-`. The file is one root element, with its props before it:\n\
-         <ui-props name role=\"'Guest'\" active=\"false\"></ui-props>\n\
+         <props name role=\"'Guest'\" active=\"false\"></props>\n\
          A prop with a default (a literal; text in quotes) may be left out. On the tag,\n\
          :name=\"expr\" gives a value and name=\"text\" gives text. Inside, only the props can be\n\
          read, not the app's fields or actions.\n\
          class, :class, id and events on the tag go to the root element; x-* do not.\n\
          <slot></slot> holds what is inside the tag, <slot name=\"foot\"> the elements with\n\
          slot=\"foot\", and what is in the <slot> itself shows if there is none.\n\
-         Not supported: a component inside itself, events a component declares.",
+         <props text @copy> declares an event, @click=\"copy(text)\" inside sends it with\n\
+         one value or none, and @copy=\"save($event)\" on the tag handles it.\n\
+         <link rel=\"components\" href=\"crate-name\"> before the root brings the components of a\n\
+         crate the app depends on. Their tags start with the crate's prefix.\n\
+         Not supported: a component inside itself.",
     );
 
     section(

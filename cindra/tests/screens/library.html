@@ -1,0 +1,8 @@
+<link rel="stylesheet" href="library.css">
+<link rel="components" href="cindra-test-kit">
+<main>
+  <p id="draft" x-text="draft.title"></p>
+  <kit-note-list :notes="notes" @pick="pick($event)" @cleared="clear()">
+    <p id="inside" class="box" x-text="label"></p>
+  </kit-note-list>
+</main>

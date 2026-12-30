@@ -28,7 +28,7 @@ impl Element {
     }
 }
 
-/// A file of markup: its `<link>`s and, in a component, its `<ui-props>`, then its
+/// A file of markup: its `<link>`s and, in a component, its `<props>`, then its
 /// one root element.
 pub(crate) struct Document {
     pub links: Vec<Element>,
@@ -82,10 +82,10 @@ pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
                     links.push(element);
                     continue;
                 }
-                if element.name == "ui-props"
+                if element.name == "props"
                     && (!open.is_empty() || root.is_some() || props.is_some())
                 {
-                    let message = "write <ui-props> once, before the root element";
+                    let message = "write <props> once, before the root element";
                     return fail(offset, message.into());
                 }
                 if open.is_empty() && root.is_some() {
@@ -112,9 +112,9 @@ pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
             Token::EndTag(tag) => {
                 let name = String::from_utf8_lossy(&tag.name).into_owned();
                 match open.pop() {
-                    Some(element) if element.name == name && name == "ui-props" => {
+                    Some(element) if element.name == name && name == "props" => {
                         if !element.children.is_empty() || !element.text.trim().is_empty() {
-                            let message = "<ui-props> is empty; its attributes are the props";
+                            let message = "<props> is empty; its attributes are the props";
                             return fail(element.offset, message.into());
                         }
                         props = Some(element);

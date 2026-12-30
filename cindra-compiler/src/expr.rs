@@ -36,6 +36,19 @@ pub(crate) struct Names {
     /// In a component, its props. They are all it sees: the app's fields and
     /// actions are for the screen, where this is `None`.
     pub props: Option<Rc<Vec<Prop>>>,
+    /// In a component, the events it declares.
+    pub events: Rc<Vec<String>>,
+    /// Where an event of a component is handled, what `$event` stands for: a value,
+    /// or nothing if the component sends none.
+    pub event: Option<Option<(ExprIdx, Type)>>,
+}
+
+/// What an event attribute asks for.
+pub(crate) enum Call {
+    /// One of the app's actions, by position.
+    Action(usize, Vec<ExprIdx>),
+    /// An event that the component declares, with the value it sends.
+    Event(String, Option<(ExprIdx, Type)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +58,9 @@ enum Token {
     Text(String),
     Symbol(&'static str),
 }
+
+/// The name of the value that a component's event carries.
+const EVENT: &str = "$event";
 
 /// Two-character symbols first, so `<=` is not read as `<` then `=`.
 const SYMBOLS: [&str; 20] = [
@@ -56,7 +72,10 @@ fn tokens(source: &str) -> Result<Vec<Token>, String> {
     let mut found = Vec::new();
     let mut rest = source.trim_start();
     while let Some(first) = rest.chars().next() {
-        let used = if first.is_ascii_alphabetic() || first == '_' {
+        let used = if rest.starts_with(EVENT) {
+            found.push(Token::Name(EVENT.to_string()));
+            EVENT.len()
+        } else if first.is_ascii_alphabetic() || first == '_' {
             let end = rest
                 .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                 .unwrap_or(rest.len());
@@ -187,8 +206,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `name(a, b)`, a call of one of the app's actions.
-    pub fn call(&mut self) -> Result<(usize, Vec<ExprIdx>), String> {
+    /// `name(a, b)`: a call of one of the app's actions or, in a component, one of
+    /// its own events.
+    pub fn call(&mut self) -> Result<Call, String> {
         let Some(Token::Name(name)) = self.next() else {
             return Err("expected a call such as `save()`".into());
         };
@@ -196,10 +216,7 @@ impl<'a> Parser<'a> {
             return Err(format!("write `{name}()` to call it"));
         }
         if self.names.props.is_some() {
-            return Err(format!(
-                "a component cannot see the app, so it cannot call `{name}`; put the event on \
-                 the component's tag, or pass the element in a <slot>"
-            ));
+            return self.event(name);
         }
         let table = self.table;
         let Some(action) = table.actions.iter().position(|a| a.name == name) else {
@@ -240,7 +257,33 @@ impl<'a> Parser<'a> {
                 arguments.len()
             ));
         }
-        Ok((action, arguments))
+        Ok(Call::Action(action, arguments))
+    }
+
+    /// The rest of `name(value)` in a component, after the `(`.
+    fn event(&mut self, name: String) -> Result<Call, String> {
+        if !self.names.events.contains(&name) {
+            let hint = match closest(&name, self.names.events.iter()) {
+                Some(other) => format!("did you mean `{other}`?"),
+                None => format!(
+                    "a component cannot see the app's actions, so declare `@{name}` in \
+                     <props> and handle it on the component's tag"
+                ),
+            };
+            return Err(format!("this component has no event `{name}`; {hint}"));
+        }
+        let value = if self.eat(")") {
+            None
+        } else {
+            let value = self.or()?;
+            if self.eat(",") {
+                return Err(format!("an event carries one value, so `{name}` takes one"));
+            }
+            self.expect(")")?;
+            Some(value)
+        };
+        self.end()?;
+        Ok(Call::Event(name, value))
     }
 
     /// The `{ 'classes': condition, ... }` form of `:class`.
@@ -437,6 +480,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// What `$event` stands for.
+    fn event_value(&self) -> Result<&'a (ExprIdx, Type), String> {
+        match &self.names.event {
+            Some(Some(value)) => Ok(value),
+            Some(None) => Err("the component sends this event without a value".into()),
+            None => Err(
+                "`$event` is what a component's event carries, so it works only on a \
+                 component's tag, as in `@copy=\"save($event)\"`"
+                    .into(),
+            ),
+        }
+    }
+
     /// The prop called `name`.
     fn prop(&self, name: &str, props: &'a [Prop]) -> Result<&'a Prop, String> {
         if let Some(prop) = props.iter().find(|prop| prop.name == name) {
@@ -458,21 +514,32 @@ impl<'a> Parser<'a> {
         let table = self.table;
         let mut steps = Vec::new();
         let local = self.names.locals.iter().rev().find(|l| l.name == name);
-        let (root, mut ty) = match (local, &self.names.props) {
-            (Some(local), _) => (Root::Local(local.index), local.ty.clone()),
+        // A prop and `$event` stand for an expression that is already there.
+        let given = match (local, &self.names.props) {
+            _ if name == EVENT => {
+                let (expr, ty) = self.event_value()?;
+                Some((*expr, ty))
+            }
             (None, Some(props)) => {
                 let prop = self.prop(name, props)?;
+                Some((prop.expr, &prop.ty))
+            }
+            _ => None,
+        };
+        let (root, mut ty) = match (local, given) {
+            (Some(local), _) => (Root::Local(local.index), local.ty.clone()),
+            (None, Some((expr, ty))) => {
                 // A path goes on from where the prop's own path ends. Anything else
                 // is a plain value, with nothing inside to reach.
-                let Expr::Path { root, steps: start } = &self.exprs[prop.expr.0 as usize] else {
+                let Expr::Path { root, steps: start } = &self.exprs[expr.0 as usize] else {
                     if self.eat(".") || self.eat("[") {
-                        let what = describe(&prop.ty);
+                        let what = describe(ty);
                         return Err(format!("`{name}` is {what}, with nothing inside it"));
                     }
-                    return Ok((prop.expr, prop.ty.clone()));
+                    return Ok((expr, ty.clone()));
                 };
                 steps.extend(start.iter().copied());
-                (*root, prop.ty.clone())
+                (*root, ty.clone())
             }
             (None, None) => {
                 let app = table.structs.first();

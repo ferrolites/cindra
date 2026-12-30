@@ -1,0 +1,5 @@
+<link rel="components" href="cindra-test-kit">
+<main class="flex flex-col gap-4 p-4 bg-zinc-950 text-black">
+  <kit-note-list class="bg-white" :notes="notes" @pick="pick($event)" @cleared="clear()"></kit-note-list>
+  <p class="text-white" x-text="picked"></p>
+</main>

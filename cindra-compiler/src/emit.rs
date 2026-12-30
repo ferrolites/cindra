@@ -15,9 +15,9 @@ use cindra_ir::{
 
 use crate::CompileError;
 use crate::classes::{self, Classes};
-use crate::component::{Component, File, Library, closest, is_component};
+use crate::component::{Component, File, Library, closest, is_component, is_element_event};
 use crate::css::Sheet;
-use crate::expr::{Local, Names, Parser, Prop, describe};
+use crate::expr::{Call, Local, Names, Parser, Prop, describe};
 use crate::markup::Element;
 
 /// Elements the subset knows. They differ only in what a screen reader will
@@ -74,6 +74,15 @@ struct Scope<'a> {
     within: Option<Rc<Use<'a>>>,
     /// What that component was given to hold, by the name of the slot.
     slots: Rc<HashMap<&'a str, Slot<'a>>>,
+    /// What the component's tag does with its events, by name.
+    handlers: Rc<HashMap<&'a str, Handler<'a>>>,
+}
+
+/// `@copy="save($event)"` on a component's tag.
+struct Handler<'a> {
+    attribute: (&'a str, &'a str),
+    offset: usize,
+    scope: Scope<'a>,
 }
 
 /// One use of a component.
@@ -126,7 +135,8 @@ impl Scope<'_> {
 }
 
 struct Emitter<'a> {
-    sheet: &'a Sheet,
+    /// The class names of each owner of files, the app first.
+    sheets: &'a [Sheet],
     table: &'a FieldTable,
     /// `None` for markup given as text, which has no folder to find them in.
     library: Option<&'a Library>,
@@ -142,11 +152,11 @@ struct Emitter<'a> {
 pub(crate) fn emit(
     screen: &File,
     table: &FieldTable,
-    sheet: &Sheet,
+    sheets: &[Sheet],
     library: Option<&Library>,
 ) -> Result<IrModule, CompileError> {
     let mut emitter = Emitter {
-        sheet,
+        sheets,
         table,
         library,
         scope: Scope {
@@ -154,6 +164,7 @@ pub(crate) fn emit(
             names: Names::default(),
             within: None,
             slots: Rc::default(),
+            handlers: Rc::default(),
         },
         loop_variables: 0,
         depth: 0,
@@ -257,10 +268,14 @@ impl<'a> Emitter<'a> {
             names: Names {
                 locals: Vec::new(),
                 props: Some(Rc::default()),
+                events: Rc::new(component.events.clone()),
+                event: None,
             },
             within: Some(within),
             slots: Rc::default(),
+            handlers: Rc::default(),
         };
+        scope.handlers = Rc::new(self.handlers(tag, component)?);
         let (props, attributes) = self.props(tag, component, &scope)?;
         scope.names.props = Some(Rc::new(props));
         scope.slots = Rc::new(self.slots(tag, component)?);
@@ -275,6 +290,36 @@ impl<'a> Emitter<'a> {
             let root = &component.file.document.root;
             emitter.element(root, parent, path, inherited, &all)
         })
+    }
+
+    /// What `tag` does with the events of its component. An event that it leaves out
+    /// does nothing.
+    fn handlers(
+        &self,
+        tag: &'a Element,
+        component: &Component,
+    ) -> Result<HashMap<&'a str, Handler<'a>>, CompileError> {
+        let mut handlers = HashMap::new();
+        for (name, value) in &tag.attributes {
+            let Some(event) = name.strip_prefix('@') else {
+                continue;
+            };
+            if component.events.iter().any(|declared| declared == event) {
+                let handler = Handler {
+                    attribute: (name, value),
+                    offset: tag.offset,
+                    scope: self.scope.clone(),
+                };
+                handlers.insert(event, handler);
+            } else if !is_element_event(event) {
+                let hint = closest(event, &component.events)
+                    .map(|other| format!("; did you mean `@{other}`?"))
+                    .unwrap_or_default();
+                let message = format!("<{}> has no event `@{event}`{hint}", tag.name);
+                return Err(self.error(tag, message));
+            }
+        }
+        Ok(handlers)
     }
 
     /// Sorts the attributes of `tag` into the component's props and those that go
@@ -297,7 +342,10 @@ impl<'a> Emitter<'a> {
                     continue;
                 }
                 n if n.starts_with('@') => {
-                    for_root.push((name.as_str(), value.as_str()));
+                    // The others are the component's own, and handled already.
+                    if n.strip_prefix('@').is_some_and(is_element_event) {
+                        for_root.push((name.as_str(), value.as_str()));
+                    }
                     continue;
                 }
                 "slot" => continue,
@@ -501,13 +549,13 @@ impl<'a> Emitter<'a> {
 
         let mut classes = Classes::default();
         for class in element.attribute("class").unwrap_or("").split_whitespace() {
-            classes::apply(class, &mut classes, self.sheet)
+            classes::apply(class, &mut classes, self.sheet())
                 .map_err(|why| self.error(element, why))?;
         }
         for extra in extras {
             let lists = extra.attributes.iter().filter(|(name, _)| *name == "class");
             for class in lists.flat_map(|(_, list)| list.split_whitespace()) {
-                classes::apply(class, &mut classes, self.sheet)
+                classes::apply(class, &mut classes, &self.sheets[extra.scope.file.owner])
                     .map_err(|why| extra.scope.error(extra.tag.offset, why))?;
             }
         }
@@ -724,16 +772,48 @@ impl<'a> Emitter<'a> {
                 } else {
                     Event::Enter
                 };
-                let (action, arguments) = self.parser(offset, value)?.call().map_err(fail)?;
-                self.module.events.push(EventBinding {
-                    node,
-                    event,
-                    action: Action::Call(ActionIdx(action as u32), arguments),
-                });
+                let call = self.parser(offset, value)?.call().map_err(fail)?;
+                self.on(node, event, call)?;
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Makes `call` when `happened`. The event of a component stands for what its
+    /// tag does with it, which may be to send an event of the component around it.
+    fn on(&mut self, node: NodeIdx, happened: Event, call: Call) -> Result<(), CompileError> {
+        let (event, value) = match call {
+            Call::Action(action, arguments) => {
+                self.module.events.push(EventBinding {
+                    node,
+                    event: happened,
+                    action: Action::Call(ActionIdx(action as u32), arguments),
+                });
+                return Ok(());
+            }
+            Call::Event(event, value) => (event, value),
+        };
+        let handlers = Rc::clone(&self.scope.handlers);
+        let Some(handler) = handlers.get(event.as_str()) else {
+            return Ok(());
+        };
+        let mut scope = handler.scope.clone();
+        scope.names.event = Some(value);
+        self.in_scope(scope, |emitter| {
+            let (name, value) = handler.attribute;
+            let call = emitter.parser(handler.offset, value)?.call();
+            let call = call.map_err(|why| {
+                let message = format!("{name}=\"{value}\": {why}");
+                emitter.scope.error(handler.offset, message)
+            })?;
+            emitter.on(node, happened, call)
+        })
+    }
+
+    /// The class names that the markup being walked can use.
+    fn sheet(&self) -> &'a Sheet {
+        &self.sheets[self.scope.file.owner]
     }
 
     fn bind(&mut self, node: NodeIdx, target: Target, expr: cindra_ir::ExprIdx) {
@@ -744,7 +824,7 @@ impl<'a> Emitter<'a> {
     fn patch(&mut self, list: &str, shows_text: bool) -> Result<StyleIdx, String> {
         let mut classes = Classes::default();
         for class in list.split_whitespace() {
-            classes::apply(class, &mut classes, self.sheet)?;
+            classes::apply(class, &mut classes, self.sheet())?;
         }
         if classes.scrolls {
             return Err("scrolling cannot be switched on and off".into());

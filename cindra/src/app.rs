@@ -22,15 +22,29 @@ pub struct UiSource {
     module: &'static [u8],
     /// The markup file it came from.
     #[cfg(debug_assertions)]
-    file: &'static str,
+    pub(crate) file: &'static str,
+    /// The crates its components can come from: name, prefix and folder.
+    #[cfg(debug_assertions)]
+    pub(crate) crates: &'static [KnownCrate],
 }
+
+#[cfg(debug_assertions)]
+pub(crate) type KnownCrate = (&'static str, &'static str, &'static str);
 
 impl UiSource {
     /// What `ui!` expands to in a debug build.
     #[doc(hidden)]
     #[cfg(debug_assertions)]
-    pub fn watched(module: &'static [u8], file: &'static str) -> Self {
-        Self { module, file }
+    pub fn watched(
+        module: &'static [u8],
+        file: &'static str,
+        crates: &'static [(&'static str, &'static str, &'static str)],
+    ) -> Self {
+        Self {
+            module,
+            file,
+            crates,
+        }
     }
 
     /// What `ui!` expands to in a release build.
@@ -177,7 +191,7 @@ impl<S: UiState> Window<S> {
 
         #[cfg(debug_assertions)]
         if self.dev_mode {
-            return crate::watch::run(state, jobs, self.config, self.canvases, ui.file, built_in);
+            return crate::watch::run(state, jobs, self.config, self.canvases, ui, built_in);
         }
         #[cfg(not(debug_assertions))]
         let _ = self.dev_mode;

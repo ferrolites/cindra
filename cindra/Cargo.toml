@@ -15,3 +15,7 @@ cindra-macros = { workspace = true }
 cindra-runtime = { workspace = true }
 # Only debug builds call it, for dev mode. A release build links none of it.
 cindra-compiler = { workspace = true }
+
+[dev-dependencies]
+# Has no version, so it is left out of the published package.
+cindra-test-kit = { path = "tests/kit" }

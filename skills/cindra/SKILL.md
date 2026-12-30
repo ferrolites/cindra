@@ -88,7 +88,7 @@ Markup used more than once goes in a file in `ui/components/`. The file name nee
 `-`, and is the tag. `ui/components/user-card.html`:
 
 ```html
-<ui-props name role="'Guest'" active="false"></ui-props>
+<props name role="'Guest'" active="false"></props>
 <div class="card" :class="{ 'border-blue-500': active }">
   <span x-text="name"></span>
   <span class="muted" x-text="role"></span>
@@ -104,12 +104,33 @@ Markup used more than once goes in a file in `ui/components/`. The file name nee
 
 - `:name="expr"` gives a value and `name="text"` gives text. A prop with no default is
   required. A default is a literal, so text needs quotes inside: `role="'Guest'"`.
-- A component sees only its props, never the app's fields or actions. Give it a
-  button through `<slot>`, or put `@click` on its tag.
+- A component sees only its props, never the app's fields or actions. To reach the app
+  it sends an event: declare it with `<props text @copy>`, send it with
+  `@click="copy(text)"`, and handle it on the tag with `@copy="save($event)"`. An event
+  carries one value or none. `@click` on the tag goes to the component's root.
 - `class`, `:class`, `id` and events on the tag go to the component's root element.
 - An `id` inside a component works only if the component is used once.
 - For a second place to put things, use `<slot name="footer">` and `slot="footer"` on
   the element that goes there.
+
+### From another crate
+
+With a library of components in `Cargo.toml`, link it before the root element. Its tags
+start with its prefix, and its types can be fields of the app:
+
+```html
+<link rel="components" href="cindra-notes">
+<main><note-list :items="notes" @pick="open($event)"></note-list></main>
+```
+
+To write such a library, put components in `ui/components/`, name them without the
+prefix (`list.html`), use the prefix in tags (`<note-list>`) and in `:root` variables
+(`--note-color`), and add this to its `Cargo.toml`:
+
+```toml
+[package.metadata.cindra]
+prefix = "note"
+```
 
 ## Drawing
 

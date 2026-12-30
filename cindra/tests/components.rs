@@ -101,7 +101,7 @@ fn assert_says(error: &str, start: &str, rest: &str) {
     assert!(error.contains(rest), "{error}");
 }
 
-const CARD: &str = r#"<ui-props name active="false" note="'none'"></ui-props>
+const CARD: &str = r#"<props name active="false" note="'none'"></props>
 <div class="p-2 bg-zinc-900" :class="{ 'bg-blue-500': active }">
   <p id="name" x-text="name"></p>
   <p id="note" x-text="note"></p>
@@ -160,7 +160,7 @@ fn a_prop_can_be_a_struct_a_list_or_something_to_type_in() {
         &[
             (
                 "components/user-row.html",
-                r#"<ui-props user tags></ui-props>
+                r#"<props user tags></props>
                 <div>
                   <p id="role" x-text="user.role"></p>
                   <p id="first" x-text="tags[0]"></p>
@@ -171,7 +171,7 @@ fn a_prop_can_be_a_struct_a_list_or_something_to_type_in() {
             ),
             (
                 "components/text-box.html",
-                r#"<ui-props value></ui-props>
+                r#"<props value></props>
                 <input id="box" class="w-48 h-8" x-model="value">"#,
             ),
         ],
@@ -202,7 +202,7 @@ fn slots_are_read_where_they_are_written() {
         </main>"#,
         &[(
             "components/tag-list.html",
-            r#"<ui-props tags title></ui-props>
+            r#"<props tags title></props>
             <div>
               <p id="own" x-text="title"></p>
               <template x-for="(row, i) in tags" :key="i">
@@ -231,12 +231,12 @@ fn components_nest_and_pass_their_slot_on() {
         &[
             (
                 "components/outer-box.html",
-                r#"<ui-props label></ui-props>
+                r#"<props label></props>
                 <inner-box :text="label + '!'"><slot></slot></inner-box>"#,
             ),
             (
                 "components/inner-box.html",
-                r#"<ui-props text></ui-props>
+                r#"<props text></props>
                 <div class="p-4"><span x-text="text"></span><slot></slot></div>"#,
             ),
         ],
@@ -387,7 +387,7 @@ fn mistakes_in_a_component_point_at_its_file_and_name_the_tag() {
         ("<my-card name=\"x\"></my-card>", "cannot contain itself"),
     ];
     for (i, (inside, message)) in cases.into_iter().enumerate() {
-        let card = format!("<ui-props name></ui-props>\n<div>\n  {inside}\n</div>");
+        let card = format!("<props name></props>\n<div>\n  {inside}\n</div>");
         let found = error(
             &format!("inside{i}"),
             "<main>\n  <my-card name=\"Ada\"></my-card>\n</main>",
@@ -404,18 +404,12 @@ fn mistakes_in_a_component_point_at_its_file_and_name_the_tag() {
 #[test]
 fn mistakes_in_the_shape_of_a_component_are_found() {
     let cases = [
-        (
-            "<ui-props @copy></ui-props><p></p>",
-            "cannot declare events",
-        ),
-        ("<ui-props class></ui-props><p></p>", "cannot be a prop"),
-        ("<ui-props a-b></ui-props><p></p>", "cannot be a prop"),
-        (
-            "<ui-props a=\"open\"></ui-props><p></p>",
-            "A default is a value",
-        ),
-        ("<ui-props>x</ui-props><p></p>", "<ui-props> is empty"),
-        ("<p></p><ui-props a></ui-props>", "before the root element"),
+        ("<props @click></props><p></p>", "an event of every element"),
+        ("<props class></props><p></p>", "cannot be a prop"),
+        ("<props a-b></props><p></p>", "cannot be a prop"),
+        ("<props a=\"open\"></props><p></p>", "A default is a value"),
+        ("<props>x</props><p></p>", "<props> is empty"),
+        ("<p></p><props a></props>", "before the root element"),
         ("<slot></slot>", "root cannot be a <slot>"),
         (
             "<div><slot></slot><slot></slot></div>",
@@ -460,7 +454,7 @@ fn what_cannot_work_is_refused() {
         &[("components/card.html", "<p></p>")],
     );
     assert!(found.contains("needs a `-`"), "{found}");
-    let found = error("props", "<ui-props a></ui-props><main></main>", &[]);
+    let found = error("props", "<props a></props><main></main>", &[]);
     assert!(found.contains("belongs in a component"), "{found}");
 }
 

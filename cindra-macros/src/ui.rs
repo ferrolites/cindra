@@ -6,7 +6,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use cindra_compiler::{compile_file, table_from_project};
+use cindra_compiler::{Crates, compile_file_with, table_from_project};
 use proc_macro2::{Literal, Span, TokenStream};
 use quote::quote;
 use syn::{Error, LitStr};
@@ -21,8 +21,11 @@ pub(crate) fn expand(markup: &LitStr, caller: Option<PathBuf>) -> syn::Result<To
     // Relative to the crate's own folder, the one with `Cargo.toml`.
     let path = Path::new(&manifest).join(markup.value());
 
-    let (table, sources) = table_from_project(caller.as_deref(), &source_folder).map_err(fail)?;
-    let compiled = compile_file(&path, &table).map_err(|error| fail(error.located(&path)))?;
+    let crates = Crates::of_project(Path::new(&manifest));
+    let (table, sources) =
+        table_from_project(caller.as_deref(), &source_folder, &crates).map_err(fail)?;
+    let compiled =
+        compile_file_with(&path, &table, &crates).map_err(|error| fail(error.located(&path)))?;
 
     let bytes = Literal::byte_string(&compiled.module.encode());
     let path = literal(&path)?;
@@ -33,10 +36,21 @@ pub(crate) fn expand(markup: &LitStr, caller: Option<PathBuf>) -> syn::Result<To
         .map(|file| literal(file))
         .collect::<syn::Result<Vec<_>>>()?;
 
+    // Dev mode has no Cargo to ask, so it is told what was found here.
+    let known = crates
+        .looked_up()
+        .iter()
+        .map(|known| {
+            let (name, prefix) = (&known.name, &known.prefix);
+            let components = literal(&known.components)?;
+            Ok(quote!((#name, #prefix, #components)))
+        })
+        .collect::<syn::Result<Vec<_>>>()?;
+
     Ok(quote! {{
         #(const _: &str = ::core::include_str!(#tracked);)*
         #[cfg(debug_assertions)]
-        let source = ::cindra::UiSource::watched(#bytes, #path);
+        let source = ::cindra::UiSource::watched(#bytes, #path, &[#(#known),*]);
         #[cfg(not(debug_assertions))]
         let source = ::cindra::UiSource::embedded(#bytes);
         source

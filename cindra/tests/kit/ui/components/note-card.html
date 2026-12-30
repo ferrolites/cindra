@@ -1,0 +1,7 @@
+<link rel="stylesheet" href="kit.css">
+<props note @open></props>
+<div id="card" class="box" @click="open(note.id)">
+  <p id="text" x-text="note.text"></p>
+  <p id="author" x-text="note.author.name"></p>
+  <slot></slot>
+</div>

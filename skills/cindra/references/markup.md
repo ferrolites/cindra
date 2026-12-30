@@ -38,14 +38,18 @@ Not supported: x-data, x-ref, x-init, x-effect, x-transition, modifiers such as
 COMPONENTS
 components/user-card.html, next to the screen, is <user-card></user-card> in it. The
 name needs a `-`. The file is one root element, with its props before it:
-<ui-props name role="'Guest'" active="false"></ui-props>
+<props name role="'Guest'" active="false"></props>
 A prop with a default (a literal; text in quotes) may be left out. On the tag,
 :name="expr" gives a value and name="text" gives text. Inside, only the props can be
 read, not the app's fields or actions.
 class, :class, id and events on the tag go to the root element; x-* do not.
 <slot></slot> holds what is inside the tag, <slot name="foot"> the elements with
 slot="foot", and what is in the <slot> itself shows if there is none.
-Not supported: a component inside itself, events a component declares.
+<props text @copy> declares an event, @click="copy(text)" inside sends it with
+one value or none, and @copy="save($event)" on the tag handles it.
+<link rel="components" href="crate-name"> before the root brings the components of a
+crate the app depends on. Their tags start with the crate's prefix.
+Not supported: a component inside itself.
 
 EXPRESSIONS
 Fields of the app (`name`, `user.name`, `users[i]`), loop variables, numbers,
