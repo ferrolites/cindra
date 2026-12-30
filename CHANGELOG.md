@@ -19,12 +19,15 @@ any release may break the API.
   `note-list.html` is then `<prefix-note-list>`. Its class names stay its own, and its
   variables can be set by the app.
 - Fields can hold types that such a crate derives `UiState` for.
+- `RichText`: one text with bold, italic, struck through, coloured and code parts. Keep
+  it in a field and show it with `x-text`. See the `rich` example.
 - Dev mode reloads components, and one that was missing once it is made.
 - `cindra_compiler`: `components_folder`, `Crates`, `UiCrate` and `compile_file_with`.
 - The `team` example.
 
 ### Changed
 
+- IR version 4.
 - `cindra_compiler::table_from_project` takes the project's `Crates`.
 - `Compiled::files` lists components between the screen and the style sheets.
 

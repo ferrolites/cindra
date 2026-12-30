@@ -154,6 +154,7 @@ cargo run -p cindra --example todo
 | --- | --- |
 | `todo` | Lists, inputs and style sheets |
 | `team` | A component with props and a slot |
+| `rich` | Bold, code and colours in one text |
 | `chart` | Drawing on a `<canvas>` |
 | `chat` | Replies streaming in from another thread |
 

@@ -13,7 +13,7 @@ This toolkit bets on four choices made together: a strict HTML/CSS subset with A
 | IR format and schema hash | Frozen in shape, details open | Layout of the field table may change after the first slice |
 | Memory, repaint and latency targets | Provisional | Unproven until Phase 1 benchmarks |
 | Tiling, compositor offload, popup surfaces | Provisional | Platform behavior must be measured |
-| Extensions (section 12) | Proposed | Components, events and library crates are built; the rest is not |
+| Extensions (section 12) | Proposed | Components, events, library crates and `RichText` are built; the rest is not |
 
 ### Targets
 
@@ -268,7 +268,7 @@ These are not blockers for starting Phase 1. Each should be answered by the slic
 
 ## 12. Extensions
 
-**Status: proposed.** Steps 1 and 2 of the build order are built: components inside a project, and components, events and state types from crates. Syntax and names can still change.
+**Status: proposed.** Steps 1 to 3 of the build order are built: components inside a project, components, events and state types from crates, and `RichText`. Syntax and names can still change.
 
 A small core and extensions in ordinary crates. A feature that serves one purpose, such as markdown, a code editor or a map, belongs in a crate and not in a new directive. The core only gains general building blocks that many crates can use.
 
@@ -339,10 +339,12 @@ let text = RichText::new()
     .code("code");
 ```
 
-- **Styles in the first version:** bold, italic, strikethrough, code (monospace with a background), and a color.
+- **Styles in the first version:** bold, italic, strikethrough, code (monospace with a background), and a color. `SpanStyle` combines them, as in `text.styled("both", SpanStyle::new().bold().italic())`, and `text.add(piece, style)` adds to a text in place.
+- **Code background:** it is the text color at low opacity, so it suits a light and a dark element.
 - **The element decides the rest:** size, base color and base weight come from classes, as for any text. A heading is an element with a larger size, not a style inside the text.
-- **In markup:** it can be shown and tested for being empty, and nothing else. `+` and `==` on it are compile errors.
-- **IR:** the field table gets a new type, so the IR version goes up.
+- **In markup:** `x-text` shows it, and nothing else works on it. `+` and `==` on it are compile errors, as is `x-model`.
+- **IR:** the field table has a new type, so the IR version is 4.
+- **Cost:** plain text is as fast as before. Each change shapes and paints the whole paragraph again: for 500 words, about 11 ms as plain text and 15 ms with a style on every fourth word (release build, Windows, 2026-12-30). Long texts should be split into paragraphs, as markdown is.
 - **Not in the first version:** links, images inside text, and selecting text outside inputs. Links need hit testing inside a paragraph.
 
 It also serves highlighted code, search results and colored logs, with no markdown involved.
@@ -448,7 +450,7 @@ Each step is useful by itself and can be released alone.
 | --- | --- |
 | 1. Components in a project (built) | The example in section 4 compiles, apart from its computed list, `placeholder` and `.debounce`, errors point at the component's file, and editing a component reloads it |
 | 2. Components from a crate (built) | A path dependency and a crates.io dependency both work in dev, release and `cindra check`; events and prefixes work |
-| 3. `RichText` | A wrapped paragraph with every style draws correctly, and plain `String` text is no slower than before |
+| 3. `RichText` (built) | A wrapped paragraph with every style draws correctly, and plain `String` text is no slower than before |
 | 4. `cindra-rich` | The chat example streams a long markdown reply, with the cost of each update measured |
 | 5. Native elements | The three elements above exist, and the trait has survived all of them |
 
