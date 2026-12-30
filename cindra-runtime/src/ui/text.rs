@@ -21,8 +21,8 @@ pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 /// for characters such as arrows and key caps that the others lack.
 pub const DEFAULT_FAMILIES: &str =
     "Arial, Helvetica, sans-serif, Segoe UI Symbol, Apple Symbols, Noto Sans Symbols2";
-/// The same, for code.
-const CODE_FAMILIES: &str = "Consolas, Menlo, DejaVu Sans Mono, Courier New, monospace";
+/// The same, for letters of one width.
+const MONO_FAMILIES: &str = "Consolas, Menlo, DejaVu Sans Mono, Courier New, monospace";
 /// Weight of bold text, unless the element is heavier still.
 const BOLD: u16 = 700;
 /// White, since boxes with no background paint black.
@@ -529,8 +529,8 @@ impl TextBlock {
             if style.strike {
                 set(StyleProperty::Strikethrough(true));
             }
-            if style.code {
-                set(StyleProperty::FontFamily(FontFamily::from(CODE_FAMILIES)));
+            if style.mono || style.code {
+                set(StyleProperty::FontFamily(FontFamily::from(MONO_FAMILIES)));
             }
             set(StyleProperty::Brush(Ink {
                 color: style.color,

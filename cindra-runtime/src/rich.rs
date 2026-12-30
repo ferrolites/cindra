@@ -21,6 +21,7 @@ pub struct SpanStyle {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
     pub(crate) strike: bool,
+    pub(crate) mono: bool,
     pub(crate) code: bool,
     pub(crate) color: Option<Color>,
 }
@@ -32,6 +33,7 @@ impl SpanStyle {
             bold: false,
             italic: false,
             strike: false,
+            mono: false,
             code: false,
             color: None,
         }
@@ -55,7 +57,13 @@ impl SpanStyle {
         self
     }
 
-    /// Letters of one width, on a faint background.
+    /// Letters of one width, for text whose columns have to line up.
+    pub const fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+
+    /// Letters of one width on a faint background, for code inside a sentence.
     pub const fn code(mut self) -> Self {
         self.code = true;
         self
