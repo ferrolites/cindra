@@ -4,6 +4,22 @@ Notable changes to Cindra. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until 1.0,
 any release may break the API.
 
+## [Unreleased]
+
+### Added
+
+- Components: `components/user-card.html` next to a screen is `<user-card></user-card>`
+  in it. `<ui-props>` declares what it takes, with defaults, and `<slot>` is where the
+  contents of the tag go. `class`, `:class`, `id` and events on the tag go to its root.
+  They are compiled into the screen, so nothing of them is left while the app runs.
+- Dev mode reloads components, and one that was missing once it is made.
+- `cindra_compiler::components_folder`.
+- The `team` example.
+
+### Changed
+
+- `Compiled::files` lists components between the screen and the style sheets.
+
 ## [0.3.0] - 2026-12-29
 
 Live apps: draw your own graphics, update the screen from other threads, and build

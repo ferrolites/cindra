@@ -13,6 +13,7 @@ This toolkit bets on four choices made together: a strict HTML/CSS subset with A
 | IR format and schema hash | Frozen in shape, details open | Layout of the field table may change after the first slice |
 | Memory, repaint and latency targets | Provisional | Unproven until Phase 1 benchmarks |
 | Tiling, compositor offload, popup surfaces | Provisional | Platform behavior must be measured |
+| Extensions (section 12) | Proposed | Only components inside a project are built |
 
 ### Targets
 
@@ -64,13 +65,17 @@ Expressions allow field paths (`user.name`), literals (number, string, bool), `!
 
 ## 4. Components
 
-Any file in `ui/components/` registers by filename as a kebab-case custom element, so `user-card.html` becomes `<user-card></user-card>`. Closing tags are required: HTML parsers ignore `/>` on non-void tags and lowercase tag names, so `<UserCard />` would swallow the siblings after it. Components flatten into the parent tree during preprocessing, so no component instance exists at runtime.
+Any file in `ui/components/`, the folder `components` next to the screen, registers by filename as a kebab-case custom element, so `user-card.html` becomes `<user-card></user-card>`. Closing tags are required: HTML parsers ignore `/>` on non-void tags and lowercase tag names, so `<UserCard />` would swallow the siblings after it. Components flatten into the parent tree during preprocessing, so no component instance exists at runtime.
 
 - **Explicit props:** a `<ui-props>` element at the top of the file declares each prop and its default. It is stripped when flattening. Using an undeclared name, or omitting a required prop, is a compile error with a typo suggestion.
+- **Giving a prop:** `:name="user.name"` is an expression and `name="Ada"` is text, as on any element. A default in `<ui-props>` is an expression of literals, so text needs quotes: `role="'Guest'"`. A prop with no default must be given.
 - **Scope isolation:** inside a component, only declared props are visible. `App` fields are not, so a prop called `name` can never silently read an `App` field called `name`.
 - **AST-level substitution:** the preprocessor substitutes a prop's expression as an AST node, never as text, so `!active` with `active="selected_id == user.id"` keeps correct precedence.
 - **Slots:** `<slot></slot>` is the default slot, named slots use the standard HTML `slot="actions"` attribute, and content inside `<slot>` is the fallback. Slot content is evaluated in the caller's scope.
-- **Attribute fallthrough:** `class`, `id` and `@event` attributes on the component tag merge onto its root element.
+- **Attribute fallthrough:** `class`, `:class`, `id` and `@event` attributes on the component tag merge onto its root element. The tag's classes come last, so they win, and its `id` replaces the root's. The same event on both is an error.
+- **Actions:** a component cannot call one, since it does not see `App`. Put the event on the tag or the button in a slot. Section 12 proposes events that a component declares.
+- **Style sheets:** a screen and its components share one set of class names, as on a web page. A component may link sheets of its own.
+- **No recursion:** a component that contains itself, directly or through another, is a compile error.
 - **Class conflicts:** `:class` wins over static classes, and among static classes the rightmost wins. This is deterministic and deliberately simpler than real Tailwind, where stylesheet order decides.
 
 ### Canonical example
@@ -260,3 +265,195 @@ These are not blockers for starting Phase 1. Each should be answered by the slic
 - **Not yet specified:** theming and dark mode, i18n and locale-aware formatting, system font fallback policy, keyboard focus order and global shortcuts, and drag and drop.
 - **Text interpolation ergonomics:** `x-text` spans are more verbose than `{field}` interpolation. Keep the valid-HTML rule unless Phase 1 usability testing shows the cost is too high.
 - **v3.1 triggers:** any failed Phase 1 criterion, any directive that LLMs consistently get wrong in the first-pass test, or any grammar gap found while writing real screens.
+
+## 12. Extensions
+
+**Status: proposed.** Only step 1 of the build order, components inside a project, is built. Syntax and names can still change.
+
+A small core and extensions in ordinary crates. A feature that serves one purpose, such as markdown, a code editor or a map, belongs in a crate and not in a new directive. The core only gains general building blocks that many crates can use.
+
+| Level | A crate brings | Examples | Needs |
+| --- | --- | --- | --- |
+| 1. UI library | HTML and CSS | Buttons, cards, a theme | Components, and loading them from a crate |
+| 2. UI and Rust | Level 1, plus state types and functions | `cindra-rich` for markdown | Level 1, library types in the field table, `RichText` |
+| 3. Native element | Rust that draws and takes input | Code editor, map, chart | Level 1, and the `NativeElement` trait |
+
+### Rules for every level
+
+- **Plain Cargo:** an extension is a normal dependency, linked statically. There is no plugin loading at runtime and no sandbox, so an extension is trusted as much as any other crate.
+- **Same IR:** library markup is compiled into the app's IR at build time. Release still ships no HTML or CSS parser.
+- **No cost when unused:** components that no screen uses add nothing to the IR.
+- **State stays in `App`:** an extension has no hidden application state. Only state that belongs to the view, such as a scroll position, may live in a native element.
+- **Errors name the file:** an error in library markup points at the library's file and line, and at the tag in the app that used it.
+
+### Loading a library
+
+The library says where its components are in its own `Cargo.toml`:
+
+```toml
+[package.metadata.cindra]
+prefix = "rich"
+components = "ui/components"
+```
+
+The app adds the crate as a dependency, and each screen that uses it links it:
+
+```html
+<link rel="components" href="cindra-rich">
+```
+
+- **Prefix:** every component of a library is used with its prefix, so `markdown.html` becomes `<rich-markdown></rich-markdown>`. The library's own files use the prefix as well. Two linked libraries with the same prefix are a compile error.
+- **Styles:** a library component links its own sheets. Their class names apply only inside that library, and the app's class names do not reach into it.
+- **Theming:** CSS variables are the exception and are shared. A library declares defaults that start with its prefix, such as `--rich-code-background`, and the app can override them in its own `:root`.
+- **Finding the crate:** `ui!` asks Cargo where the dependency is, and hands the result to dev mode and `cindra check`, so all three load the same files. How to ask is an open question below.
+- **Hot reload:** dev mode watches library files too, which matters when a library is a path dependency being worked on.
+
+### Additions to components
+
+Section 4 describes components inside one project. Libraries need two more rules:
+
+- **Events:** a component cannot see `App`, so it cannot call an action by name. It declares the events it sends as `<ui-props blocks @copy>` and sends one with `@click="copy(block.source)"`. The app connects it with `@copy="copy_code($event)"`, where `$event` is the value sent. `$event` is an addition to the expression grammar, allowed only there. An event carries at most one value.
+- **Nested data:** a component cannot contain itself, so a list inside a list is passed as a flat list with a depth.
+
+Props are checked after substitution. A component that reads `block.text` works with any struct that has a `text` field of the right type, and the error otherwise names the missing field.
+
+### State types from a library
+
+`ui!` reads the field table from Rust source, and today it reads only the app's own `src/`. A field of type `Vec<cindra_rich::Block>` is therefore an error. For every linked library, it must also read that crate's source for structs that derive `UiState`. Structs are looked up by their last name today, so this lookup also has to tell `my_app::Block` from `cindra_rich::Block`.
+
+The `#[ui_actions]` block is always the app's. A library offers plain functions and methods for the app to call.
+
+### `RichText`
+
+Text with more than one style in one paragraph is a core feature, because it changes shaping and painting. It is a field type, and `x-text` shows it with no new directive:
+
+```rust
+let text = RichText::new()
+    .push("this is ")
+    .bold("bold")
+    .push(" and ")
+    .code("code");
+```
+
+- **Styles in the first version:** bold, italic, strikethrough, code (monospace with a background), and a color.
+- **The element decides the rest:** size, base color and base weight come from classes, as for any text. A heading is an element with a larger size, not a style inside the text.
+- **In markup:** it can be shown and tested for being empty, and nothing else. `+` and `==` on it are compile errors.
+- **IR:** the field table gets a new type, so the IR version goes up.
+- **Not in the first version:** links, images inside text, and selecting text outside inputs. Links need hit testing inside a paragraph.
+
+It also serves highlighted code, search results and colored logs, with no markdown involved.
+
+### `cindra-rich`
+
+The first library, and the test of levels 1 and 2. It parses markdown into a flat list of blocks:
+
+```rust
+#[derive(UiState)]
+pub struct Block {
+    pub id: u32,
+    /// 1 to 6 for a heading, otherwise 0.
+    pub heading: u8,
+    /// How deep a list item is nested, otherwise 0.
+    pub depth: u8,
+    pub is_code: bool,
+    pub text: RichText,
+    /// The text without styles, for a Copy button.
+    pub source: String,
+}
+
+pub fn markdown(source: &str) -> Vec<Block>;
+```
+
+`ui/components/markdown.html`, shortened to code and plain paragraphs:
+
+```html
+<ui-props blocks @copy></ui-props>
+<div class="flex flex-col gap-2">
+  <template x-for="block in blocks" :key="block.id">
+    <div>
+      <template x-if="block.is_code">
+        <div class="code">
+          <span x-text="block.text"></span>
+          <button @click="copy(block.source)"><span>Copy</span></button>
+        </div>
+      </template>
+      <template x-if="!block.is_code">
+        <span x-text="block.text"></span>
+      </template>
+    </div>
+  </template>
+</div>
+```
+
+In the app:
+
+```html
+<rich-markdown :blocks="message.blocks" @copy="copy_code($event)"></rich-markdown>
+```
+
+Block ids must stay the same while a reply streams in, so finished blocks keep their nodes and only the last one is shaped again. The first version covers headings, paragraphs, lists, quotes and code blocks. Tables, links and colored code come later.
+
+### Native elements
+
+A library declares a native element with a component file that holds `<ui-native>`, so props, events and prefixes work as for any other component:
+
+```html
+<ui-props lat lng zoom="3" @pick></ui-props>
+<ui-native></ui-native>
+```
+
+The Rust side implements one trait. This is a sketch, not a final signature:
+
+```rust
+pub trait NativeElement: 'static {
+    /// Called when a prop changes.
+    fn set(&mut self, prop: &str, value: Value<'_>);
+    /// How big it wants to be, within the space there is.
+    fn measure(&mut self, available: Space) -> Size;
+    fn draw(&self, canvas: &mut Canvas);
+    /// Mouse, keys and focus. `cx` sends events and asks for a redraw.
+    fn input(&mut self, input: &NativeInput, cx: &mut NativeContext);
+}
+```
+
+The app registers it on the window, because Rust has no reliable way for a crate to register itself:
+
+```rust
+cindra::window("Map")
+    .extension(cindra_map::extension())
+    .run(App::default(), ui!("ui/index.html"))
+```
+
+An element that is used but not registered stops the app at startup with an error naming the line to add.
+
+`<canvas>` is the starting point, since it already draws from Rust inside the layout. A native element adds what a canvas lacks today: its own size, input, props, and use inside `x-for`. Each mounted element has its own instance, which is dropped when its node is unmounted. Accessibility must be part of the trait before it is stable.
+
+The trait stays behind an `unstable-native` feature until three different elements have been built on it: one that only draws, one that takes mouse input, and one that edits text.
+
+### Compatibility
+
+- A library depends on the `cindra` version it was written for. Until 1.0, a library needs a release for each minor version of Cindra, because the two must share the same types.
+- A library whose markup needs a newer compiler fails with an ordinary compile error in its file.
+- Names starting with `cindra-` are meant for first-party crates. Community crates are asked to use another name, such as `mylib-cindra`; crates.io does not enforce this.
+
+### Build order
+
+Each step is useful by itself and can be released alone.
+
+| Step | Done when |
+| --- | --- |
+| 1. Components in a project (built, not released) | The example in section 4 compiles, apart from its computed list, `placeholder` and `.debounce`, errors point at the component's file, and editing a component reloads it |
+| 2. Components from a crate | A path dependency and a crates.io dependency both work in dev, release and `cindra check`; events and prefixes work |
+| 3. `RichText` | A wrapped paragraph with every style draws correctly, and plain `String` text is no slower than before |
+| 4. `cindra-rich` | The chat example streams a long markdown reply, with the cost of each update measured |
+| 5. Native elements | The three elements above exist, and the trait has survived all of them |
+
+### Open questions
+
+- **Finding a crate's folder:** `cargo metadata` gives it, but it starts a process on every `ui!` build. On Windows (2026-12-29) it took about 0.4 s for this repository and for a small app, and 2 to 4 s the first time. It can also fail offline. Options are caching the answer until `Cargo.lock` changes, or a build script in the app. To be decided at the start of step 2.
+- **Event syntax:** is `@copy` inside `<ui-props>` clear enough, and is one value enough?
+- **Colors in `RichText`:** a color chosen in Rust ignores the app's theme. Should a style be able to name a CSS variable instead?
+- **Loops inside loops:** blocks inside messages need an `x-for` inside an `x-for`. The compiler accepts it, but no test covers it yet, and its cost while streaming is unmeasured.
+- **Variable heights:** a list that is virtualized assumes rows of equal height, which markdown does not have. Long chats are not virtualized until that changes.
+- **Prefix clashes:** is an error enough, or does the app need a way to rename a prefix?
+- **License:** the first-party libraries would be MPL-2.0 like the rest of the toolkit, unless there is a reason to differ.

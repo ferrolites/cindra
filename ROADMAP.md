@@ -13,7 +13,9 @@ No dates, and the order can change.
 
 - [x] `<canvas>` drawn on the CPU
 - `<canvas gpu>`, and pointer input on a canvas
-- Components and computed methods
+- [x] Components
+- Computed methods
+- [Extensions](TechSpecs.md): UI libraries and native elements from crates
 - Themes that change while the app runs
 - [x] Updating the screen from background work
 - Accessibility
