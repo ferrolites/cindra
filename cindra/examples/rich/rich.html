@@ -1,0 +1,9 @@
+<main class="flex flex-col gap-4 p-6 bg-zinc-950" :class="{ 'bg-zinc-100': light }">
+  <h1 class="text-2xl text-white" :class="{ 'text-black': light }" x-text="title"></h1>
+  <template x-for="line in lines" :key="line.id">
+    <p class="text-zinc-300" :class="{ 'text-zinc-800': light }" x-text="line.text"></p>
+  </template>
+  <div class="flex">
+    <button class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white" @click="switch()">Light or dark</button>
+  </div>
+</main>
