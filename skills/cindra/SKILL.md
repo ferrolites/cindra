@@ -55,8 +55,8 @@ fn main() -> cindra::Result {
 }
 ```
 
-- Fields can be numbers, `bool`, `String`, `Option<T>`, `Vec<T>`, `Tracked<T>` and
-  structs that derive `UiState`. Mark anything else `#[ui(skip)]`.
+- Fields can be numbers, `bool`, `String`, `RichText`, `Option<T>`, `Vec<T>`,
+  `Tracked<T>` and structs that derive `UiState`. Mark anything else `#[ui(skip)]`.
 - Only methods in the `#[ui_actions]` block can be called from HTML. They take
   `&mut self` and owned arguments (numbers, `bool`, `String`) and return nothing.
 - The app struct needs exactly one `#[ui_actions]` block, even an empty one.
@@ -81,6 +81,22 @@ The rules that matter most:
   Do not repeat the same long class list on many elements.
 - Logic does not go in HTML. There are no ternaries, no `.length`, no arithmetic
   except `+`. Add a field or a method to the struct instead.
+
+## Text with more than one style
+
+An element holds one text, so a bold word inside a sentence is not a `<b>`. Keep a
+`RichText` in a field and show it with `x-text`:
+
+```rust
+use cindra::text::SpanStyle;   // RichText and Color are in the prelude
+
+self.hint = RichText::new().push("Press ").code("Enter").push(" to ").bold("send");
+self.log.add("failed", SpanStyle::new().bold().color(Color::hex(0xef4444)));   // in place
+```
+
+- Also: `italic`, `strike`, `colored(text, color)` and `styled(text, style)`.
+- Size, base colour and base weight come from the element's classes.
+- Markup can only show it: no `+`, `==` or `x-model`. There are no links in it yet.
 
 ## Components
 

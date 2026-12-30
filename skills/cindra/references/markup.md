@@ -19,7 +19,7 @@ An element holds text or elements, not both. Put text in a <span>.
 
 ATTRIBUTES
 class, id
-x-text="expr"       text of an empty element
+x-text="expr"       text of an empty element; a RichText field shows its styles
 x-show="expr"       keep the element, hide it while false
 x-model="field"     on <input>: a text field (String), written as you type,
                     or on a checkbox a bool field

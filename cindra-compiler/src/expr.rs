@@ -129,6 +129,7 @@ pub(crate) fn describe(ty: &Type) -> &'static str {
         Type::List(_) => "a list",
         Type::Struct(_) => "a struct",
         Type::Enum(_) => "an enum",
+        Type::RichText => "rich text",
     }
 }
 

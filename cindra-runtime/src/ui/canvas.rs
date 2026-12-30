@@ -18,7 +18,7 @@ const TOLERANCE: f64 = 0.1;
 const MAX_COORDINATE: f64 = 1_000_000.0;
 
 /// A colour, which may be see-through.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Color {
     pub(crate) rgb: [u8; 3],
     pub(crate) alpha: u8,

@@ -3,14 +3,17 @@
 //! Shaping happens once per change. Inputs use Parley's [`PlainEditor`], are one
 //! line, and slide sideways to keep the caret visible. Fonts come from the system.
 
+use std::ops::Range;
+
 use parley::{
-    FontContext, FontFamily, FontWeight, Layout, LayoutContext, PlainEditor, PlainEditorDriver,
-    StyleProperty,
+    FontContext, FontFamily, FontStyle, FontWeight, Layout, LayoutContext, PlainEditor,
+    PlainEditorDriver, StyleProperty,
 };
 use taffy::{AvailableSpace, Size};
 
-use super::Rgb;
 use super::history::{History, Run, Snapshot};
+use super::{Color, Rgb};
+use crate::rich::SpanStyle;
 
 /// What a node's text looks like when nothing says otherwise.
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
@@ -18,6 +21,10 @@ pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 /// for characters such as arrows and key caps that the others lack.
 pub const DEFAULT_FAMILIES: &str =
     "Arial, Helvetica, sans-serif, Segoe UI Symbol, Apple Symbols, Noto Sans Symbols2";
+/// The same, for code.
+const CODE_FAMILIES: &str = "Consolas, Menlo, DejaVu Sans Mono, Courier New, monospace";
+/// Weight of bold text, unless the element is heavier still.
+const BOLD: u16 = 700;
 /// White, since boxes with no background paint black.
 pub const DEFAULT_TEXT_COLOR: Rgb = [255, 255, 255];
 
@@ -71,11 +78,24 @@ impl Default for TextStyle {
     }
 }
 
+/// The parts of a text that have a style, as byte ranges in order.
+pub(crate) type Spans = [(Range<usize>, SpanStyle)];
+
+/// What the painter has to know about a stretch of glyphs. Shaping carries it along,
+/// so the painter need not look up which part of the text a glyph is from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ink {
+    /// `None` for the colour of the element.
+    pub color: Option<Color>,
+    /// Whether it has the background of code.
+    pub code: bool,
+}
+
 /// The font database and scratch space Parley needs. One per tree, made when
 /// text is first used, because creating it is not free.
 pub(crate) struct TextSystem {
     fonts: FontContext,
-    layouts: LayoutContext,
+    layouts: LayoutContext<Ink>,
 }
 
 impl TextSystem {
@@ -90,16 +110,18 @@ impl TextSystem {
 /// One node's text.
 pub(crate) struct TextBlock {
     content: String,
+    /// Empty for text with one style, as most text is.
+    spans: Vec<(Range<usize>, SpanStyle)>,
     style: TextStyle,
     /// Shaped text. `None` until needed, and again after any change.
-    layout: Option<Layout<[u8; 4]>>,
+    layout: Option<Layout<Ink>>,
     /// Where the text starts inside the node: its padding and border.
     origin: (f32, f32),
     /// The room for text inside the node, as of the last layout.
     width: f32,
     /// Set for a text input. It then holds the string, and `content` and `layout`
     /// above are kept as a copy of the string and unused.
-    editor: Option<Box<PlainEditor<[u8; 4]>>>,
+    editor: Option<Box<PlainEditor<Ink>>>,
     /// An input's undo and redo.
     history: History,
 }
@@ -108,6 +130,7 @@ impl TextBlock {
     pub(crate) fn new(content: &str, style: TextStyle) -> Self {
         Self {
             content: content.to_owned(),
+            spans: Vec::new(),
             style,
             layout: None,
             origin: (0.0, 0.0),
@@ -361,16 +384,17 @@ impl TextBlock {
     }
 
     /// Returns whether anything changed.
-    pub(crate) fn set_content(&mut self, content: &str) -> bool {
+    pub(crate) fn set_content(&mut self, content: &str, spans: &Spans) -> bool {
         // A change from the app must not pull the text from under a composition.
         // What the user commits is written over it.
         if self.is_composing() {
             return false;
         }
-        if self.content == content {
+        if self.content == content && self.spans == spans {
             return false;
         }
         self.content = content.to_owned();
+        self.spans = spans.to_vec();
         self.layout = None;
         if let Some(editor) = self.editor.as_mut() {
             editor.set_text(content);
@@ -493,6 +517,26 @@ impl TextBlock {
         builder.push_default(StyleProperty::FontFamily(FontFamily::from(
             DEFAULT_FAMILIES,
         )));
+        for (range, style) in &self.spans {
+            let mut set = |property| builder.push(property, range.clone());
+            if style.bold {
+                let heaviest = self.style.weight.max(BOLD);
+                set(StyleProperty::FontWeight(FontWeight::new(heaviest.into())));
+            }
+            if style.italic {
+                set(StyleProperty::FontStyle(FontStyle::Italic));
+            }
+            if style.strike {
+                set(StyleProperty::Strikethrough(true));
+            }
+            if style.code {
+                set(StyleProperty::FontFamily(FontFamily::from(CODE_FAMILIES)));
+            }
+            set(StyleProperty::Brush(Ink {
+                color: style.color,
+                code: style.code,
+            }));
+        }
         self.layout = Some(builder.build(&self.content));
     }
 }
@@ -504,8 +548,8 @@ fn weight(style: TextStyle) -> FontWeight {
 /// A node's shaped text, ready to draw.
 pub struct TextPaint<'a> {
     /// The shaped, line-broken paragraph.
-    pub layout: &'a Layout<[u8; 4]>,
-    /// Colour of every glyph.
+    pub layout: &'a Layout<Ink>,
+    /// Colour of every glyph whose [`Ink`] has none.
     pub color: Rgb,
     /// Where the text starts, relative to the node's top-left corner.
     pub origin: (f32, f32),
@@ -515,7 +559,7 @@ pub struct TextPaint<'a> {
     pub caret: Option<[f32; 4]>,
 }
 
-fn snapshot(editor: &PlainEditor<[u8; 4]>) -> Snapshot {
+fn snapshot(editor: &PlainEditor<Ink>) -> Snapshot {
     let selection = editor.raw_selection();
     Snapshot {
         text: editor.raw_text().to_owned(),
@@ -524,7 +568,7 @@ fn snapshot(editor: &PlainEditor<[u8; 4]>) -> Snapshot {
     }
 }
 
-fn apply(driver: &mut PlainEditorDriver<'_, [u8; 4]>, edit: Edit) {
+fn apply(driver: &mut PlainEditorDriver<'_, Ink>, edit: Edit) {
     match edit {
         // Inputs are one line, and control characters are not text.
         Edit::Insert(c) if c.is_control() => {}

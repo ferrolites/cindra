@@ -4,12 +4,12 @@
 
 use std::ops::Range;
 
-use parley::PositionedLayoutItem;
+use parley::{Line, PositionedLayoutItem};
 use vello_cpu::kurbo::{Affine, Rect, RoundedRect, Shape, Stroke};
 use vello_cpu::peniko::{BlendMode, Color, Compose, Mix};
 use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
-use crate::ui::{Drawing, IRect, NodeId, NodeKind, Op, TextPaint, UiTree};
+use crate::ui::{Drawing, IRect, Ink, NodeId, NodeKind, Op, TextPaint, UiTree};
 
 pub const BAND_H: i32 = 64;
 
@@ -274,8 +274,7 @@ fn draw_canvas(
             }
             Op::Text { at, color, .. } => {
                 let (text, left) = texts.next().expect("one for each text");
-                ctx.set_paint(paint(*color));
-                draw_glyphs(ctx, resources, &text, at.0 - left, at.1);
+                draw_glyphs(ctx, resources, &text, paint(*color), at.0 - left, at.1);
             }
         }
     }
@@ -304,37 +303,126 @@ fn draw_text(
         ctx.fill_rect(&area(selected));
     }
     let [r, g, b] = text.color;
-    ctx.set_paint(Color::from_rgb8(r, g, b));
+    let color = Color::from_rgb8(r, g, b);
     if let Some(caret) = text.caret {
+        ctx.set_paint(color);
         ctx.fill_rect(&area(caret));
     }
-    draw_glyphs(ctx, resources, text, dx, dy);
+    draw_glyphs(ctx, resources, text, color, dx, dy);
 }
 
-/// Draws shaped text with its corner at `(dx, dy)`, in the current paint.
+/// How strongly the background of code shows, which is in the colour of the text so
+/// that it suits a light and a dark element.
+const CODE_BACKGROUND: f32 = 0.14;
+/// How far that background reaches past the text on both sides, in pixels.
+const CODE_REACH: f32 = 2.0;
+const CODE_RADIUS: f64 = 3.0;
+
+/// The background of each stretch of code in a line. One stretch may be several runs,
+/// as when a character comes from another font, and must not show a seam.
+fn draw_code_background(
+    ctx: &mut RenderContext,
+    line: &Line<'_, Ink>,
+    color: Color,
+    dx: f32,
+    dy: f32,
+) {
+    let mut fill = |[x0, y0, x1, y1]: [f32; 4]| {
+        let area = RoundedRect::new(
+            f64::from(dx + x0 - CODE_REACH),
+            f64::from(dy + y0),
+            f64::from(dx + x1 + CODE_REACH),
+            f64::from(dy + y1),
+            CODE_RADIUS,
+        );
+        ctx.set_paint(color.multiply_alpha(CODE_BACKGROUND));
+        ctx.fill_path(&area.to_path(0.1));
+    };
+    let mut open: Option<[f32; 4]> = None;
+    for item in line.items() {
+        let run = match item {
+            PositionedLayoutItem::GlyphRun(run) if run.style().brush.code => run,
+            _ => {
+                open.take().into_iter().for_each(&mut fill);
+                continue;
+            }
+        };
+        let metrics = run.run().font_metrics();
+        let (x0, x1) = (run.offset(), run.offset() + run.advance());
+        let (y0, y1) = (
+            run.baseline() - metrics.ascent,
+            run.baseline() + metrics.descent,
+        );
+        open = Some(match open {
+            Some([left, top, right, bottom]) => {
+                [left.min(x0), top.min(y0), right.max(x1), bottom.max(y1)]
+            }
+            None => [x0, y0, x1, y1],
+        });
+    }
+    open.into_iter().for_each(fill);
+}
+
+/// Draws shaped text with its corner at `(dx, dy)`. Glyphs are in `color` unless
+/// their ink has one.
 fn draw_glyphs(
     ctx: &mut RenderContext,
     resources: &mut Resources,
     text: &TextPaint<'_>,
+    color: Color,
     dx: f32,
     dy: f32,
 ) {
     for line in text.layout.lines() {
+        draw_code_background(ctx, &line, color, dx, dy);
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
             };
+            let own = run.style().brush.color;
+            let color = own.map_or(color, |own| {
+                let [r, g, b] = own.rgb;
+                Color::from_rgba8(r, g, b, own.alpha)
+            });
+            ctx.set_paint(color);
             let glyphs = run.positioned_glyphs().map(|glyph| Glyph {
                 id: glyph.id,
                 x: glyph.x + dx,
                 y: glyph.y + dy,
             });
             // A glyph that fails to draw is skipped; the rest of the text still shows.
-            let _ = ctx
+            // Which variant of a variable font this is. Most fonts have none.
+            let coords: Vec<i16> = run
+                .run()
+                .normalized_coords()
+                .iter()
+                .map(|coord| coord.to_bits())
+                .collect();
+            let mut builder = ctx
                 .glyph_run(resources, run.run().font())
                 .font_size(run.run().font_size())
-                .hint(true)
-                .fill_glyphs(glyphs);
+                .normalized_coords(&coords)
+                .hint(true);
+            // For a font that has no italic of its own.
+            if let Some(degrees) = run.run().synthesis().skew() {
+                let slant = f64::from(degrees).to_radians().tan();
+                builder = builder.glyph_transform(Affine::skew(slant, 0.0));
+            }
+            let _ = builder.fill_glyphs(glyphs);
+
+            if let Some(strike) = &run.style().strikethrough {
+                let metrics = run.run().font_metrics();
+                let middle = strike.offset.unwrap_or(metrics.strikethrough_offset);
+                let height = strike.size.unwrap_or(metrics.strikethrough_size).max(1.0);
+                let x = f64::from(dx + run.offset());
+                let y = f64::from(dy + run.baseline() - middle);
+                ctx.fill_rect(&Rect::new(
+                    x,
+                    y,
+                    x + f64::from(run.advance()),
+                    y + f64::from(height),
+                ));
+            }
         }
     }
 }

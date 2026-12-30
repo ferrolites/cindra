@@ -10,13 +10,18 @@ use crate::index::{EnumIdx, StructIdx};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Type {
     Bool,
-    Int { signed: bool, bits: u8 },
+    Int {
+        signed: bool,
+        bits: u8,
+    },
     Float,
     Str,
     Option(Box<Type>),
     List(Box<Type>),
     Struct(StructIdx),
     Enum(EnumIdx),
+    /// Text with more than one style in it.
+    RichText,
 }
 
 /// One struct in the app's state.

@@ -7,6 +7,7 @@
 //! Wrap long lists in [`Tracked`] so they are not hashed.
 
 use std::any::TypeId;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use cindra_ir::{ActionDef, ActionIdx, FieldDef, FieldIdx, FieldTable, StructDef, StructIdx, Type};
 
+use crate::rich::RichText;
 use crate::state::{StateError, StateStep, UiState, Value};
 
 /// Collects the structs of an app into a [`FieldTable`], the root first and each
@@ -279,6 +281,21 @@ impl UiField for String {
         }
         *self = String::from_value(&value)?;
         Ok(())
+    }
+
+    fn fingerprint(&self, hasher: &mut DefaultHasher) {
+        self.hash(hasher);
+    }
+}
+
+/// Markup can show it but not write it.
+impl UiField for RichText {
+    fn ty(_: &mut TableBuilder) -> Type {
+        Type::RichText
+    }
+
+    fn read(&self, steps: &[StateStep]) -> Result<Value<'_>, StateError> {
+        leaf(steps, Value::Rich(Cow::Borrowed(self)))
     }
 
     fn fingerprint(&self, hasher: &mut DefaultHasher) {

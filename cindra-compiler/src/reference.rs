@@ -56,7 +56,7 @@ pub fn reference() -> String {
     section(
         "ATTRIBUTES",
         "class, id\n\
-         x-text=\"expr\"       text of an empty element\n\
+         x-text=\"expr\"       text of an empty element; a RichText field shows its styles\n\
          x-show=\"expr\"       keep the element, hide it while false\n\
          x-model=\"field\"     on <input>: a text field (String), written as you type,\n\
          \x20                   or on a checkbox a bool field\n\

@@ -39,6 +39,7 @@
 //! | Open a window | [`window`] |
 //! | Keep long lists fast | [`Tracked`] |
 //! | Do slow work on another thread | [`Window::run_with`] and [`Handle`] |
+//! | Mix bold, code and colours in one text | [`text::RichText`] |
 //! | Draw charts and pictures | [`Window::canvas`] and [`canvas`] |
 //!
 //! What can be written in the HTML and CSS is listed in the
@@ -54,8 +55,8 @@ pub use app::{UiSource, Window, window};
 
 /// Makes a struct's fields readable from HTML.
 ///
-/// Fields can be numbers, `bool`, `String`, `Option`, `Vec`, [`Tracked`] and other
-/// structs that derive `UiState`. Hide anything else with `#[ui(skip)]`.
+/// Fields can be numbers, `bool`, `String`, [`RichText`](text::RichText), `Option`,
+/// `Vec`, [`Tracked`] and other structs that derive `UiState`. Hide anything else with `#[ui(skip)]`.
 ///
 /// ```
 /// use cindra::prelude::*;
@@ -142,6 +143,32 @@ pub mod canvas {
     pub use cindra_runtime::ui::{Anchor, Canvas, Color, Path};
 }
 
+/// Text with more than one style in it.
+///
+/// Keep a [`RichText`](text::RichText) in a field and show it with `x-text`:
+///
+/// ```
+/// use cindra::prelude::*;
+///
+/// #[derive(UiState)]
+/// struct App {
+///     hint: RichText,
+/// }
+///
+/// let app = App {
+///     hint: RichText::new().push("Press ").code("Enter").push(" to ").bold("send"),
+/// };
+/// ```
+///
+/// ```html
+/// <p x-text="hint"></p>
+/// ```
+///
+/// Size, base colour and base weight come from the element's classes, as for any text.
+pub mod text {
+    pub use cindra_runtime::rich::{RichText, SpanStyle};
+}
+
 /// The runtime underneath. Apps rarely need it.
 pub use cindra_runtime as runtime;
 
@@ -151,5 +178,6 @@ pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// What an app's source file usually needs.
 pub mod prelude {
     pub use crate::canvas::{Canvas, Color};
+    pub use crate::text::RichText;
     pub use crate::{Handle, Tracked, UiState, ui, ui_actions};
 }

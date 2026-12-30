@@ -263,6 +263,14 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether the source of `within` has a struct `name`.
+    fn has_own(&mut self, name: &str, within: Owner) -> Result<bool, String> {
+        Ok(match within {
+            Some(at) => self.source_of(at)?.structs.contains_key(name),
+            None => self.found.structs.contains_key(name),
+        })
+    }
+
     fn crate_at(&self, at: usize) -> Result<&'a UiCrate, String> {
         let crates = self.crates.ok_or("no crates were given")?;
         Ok(&crates.all()?[at])
@@ -361,6 +369,8 @@ impl<'a> Builder<'a> {
             ("i64" | "isize", None) => int(true, 64),
             ("f32" | "f64", None) => Ok(Type::Float),
             ("String", None) => Ok(Type::Str),
+            // Unless it is a struct of that name in the same source.
+            ("RichText", None) if !self.has_own(name.as_str(), within)? => Ok(Type::RichText),
             ("Option", Some(inner)) => Ok(Type::Option(Box::new(self.ty(inner, within)?))),
             ("Vec", Some(inner)) => Ok(Type::List(Box::new(self.ty(inner, within)?))),
             ("Tracked", Some(inner)) => self.ty(inner, within),

@@ -8,6 +8,7 @@
 //! | [`ui`] | Node tree: layout, hit-testing, text, damage |
 //! | [`render`] | Draws the tree into a [`render::Surface`] |
 //! | [`state`] | How the runtime reads and calls app data |
+//! | [`rich`] | Text with more than one style in it |
 //! | [`reflect`] | Traits behind `#[derive(UiState)]` |
 //! | [`view`] | Mounts a module and keeps it in step with the state |
 //! | [`handle`] | Changes the app from other threads |
@@ -22,6 +23,7 @@ pub mod handle;
 pub mod platform;
 pub mod reflect;
 pub mod render;
+pub mod rich;
 pub mod state;
 pub mod testing;
 pub mod ui;

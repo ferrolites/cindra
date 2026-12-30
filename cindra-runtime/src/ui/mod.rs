@@ -12,6 +12,7 @@ mod input;
 mod layout;
 mod text;
 
+use crate::rich::RichText;
 use arena::Arena;
 pub use arena::{Node, NodeSpec, PaintStyle, Rgb};
 pub use canvas::{Anchor, Canvas, Color, Path};
@@ -20,10 +21,11 @@ pub use cindra_ir::{NodeKey, NodeKind};
 pub use damage::{DAMAGE_PAD, Damage};
 pub use geometry::IRect;
 use taffy::{Dimension, Size, style_helpers::length};
-use text::TextSystem;
 pub use text::{
-    DEFAULT_FAMILIES, DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, Edit, Motion, TextPaint, TextStyle,
+    DEFAULT_FAMILIES, DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, Edit, Ink, Motion, TextPaint,
+    TextStyle,
 };
+use text::{Spans, TextSystem};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
@@ -412,12 +414,24 @@ impl UiTree {
     /// Sets a node's text, making it a text node if it was not one. A node with
     /// text must have no children.
     pub fn set_text(&mut self, id: NodeId, text: &str) {
+        self.set_spans(id, text, &[]);
+    }
+
+    /// [`set_text`](Self::set_text), for text with more than one style. An input
+    /// shows it without them.
+    pub fn set_rich_text(&mut self, id: NodeId, text: &RichText) {
+        self.set_spans(id, text.as_str(), text.spans());
+    }
+
+    fn set_spans(&mut self, id: NodeId, text: &str, spans: &Spans) {
         self.text_system.get_or_insert_with(TextSystem::new);
         let node = self.arena.node_mut(id);
         let changed = match node.text.as_mut() {
-            Some(block) => block.set_content(text),
+            Some(block) => block.set_content(text, spans),
             None => {
-                node.text = Some(text::TextBlock::new(text, TextStyle::default()));
+                let mut block = text::TextBlock::new("", TextStyle::default());
+                block.set_content(text, spans);
+                node.text = Some(block);
                 true
             }
         };

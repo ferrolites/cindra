@@ -413,6 +413,7 @@ impl Live {
                     Err(error) => update.errors.push(error),
                 }
             }
+            (Target::Text, Ok(Value::Rich(text))) => self.tree.set_rich_text(node, &text),
             (Target::Text | Target::Model, Ok(value)) => {
                 self.tree.set_text(node, &value.to_string());
             }

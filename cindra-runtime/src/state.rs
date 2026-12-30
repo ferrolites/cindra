@@ -6,6 +6,8 @@ use std::fmt;
 
 use cindra_ir::{ActionIdx, FieldIdx, FieldTable};
 
+use crate::rich::RichText;
+
 /// What an expression produces.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value<'a> {
@@ -15,6 +17,8 @@ pub enum Value<'a> {
     Int(i128),
     Float(f64),
     Str(Cow<'a, str>),
+    /// Can be shown, and nothing else.
+    Rich(Cow<'a, RichText>),
 }
 
 impl Value<'_> {
@@ -27,6 +31,7 @@ impl Value<'_> {
             Value::Int(i) => Value::Int(i),
             Value::Float(f) => Value::Float(f),
             Value::Str(s) => Value::Str(Cow::Owned(s.into_owned())),
+            Value::Rich(text) => Value::Rich(Cow::Owned(text.into_owned())),
         }
     }
 
@@ -38,6 +43,7 @@ impl Value<'_> {
             Value::Int(_) => "integer",
             Value::Float(_) => "float",
             Value::Str(_) => "text",
+            Value::Rich(_) => "rich text",
         }
     }
 }
@@ -51,6 +57,7 @@ impl fmt::Display for Value<'_> {
             Value::Int(i) => write!(f, "{i}"),
             Value::Float(x) => write!(f, "{x}"),
             Value::Str(s) => f.write_str(s),
+            Value::Rich(text) => f.write_str(text.as_str()),
         }
     }
 }
