@@ -4,7 +4,7 @@
 //!
 //! ```toml
 //! [package.metadata.cindra]
-//! prefix = "rich"
+//! prefix = "md"
 //! components = "ui/components"   # this is the default
 //! ```
 
@@ -217,7 +217,7 @@ fn ui_crate(package: &Value, ident: &str) -> Result<Option<UiCrate>, String> {
     let wrong = |what: &str| format!("{name}: `[package.metadata.cindra]` {what}");
     let prefix = about["prefix"]
         .as_str()
-        .ok_or_else(|| wrong("needs a `prefix`, such as `prefix = \"rich\"`"))?;
+        .ok_or_else(|| wrong("needs a `prefix`, such as `prefix = \"md\"`"))?;
     let is_plain = prefix.starts_with(|c: char| c.is_ascii_lowercase())
         && prefix
             .chars()

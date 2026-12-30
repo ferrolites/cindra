@@ -275,7 +275,7 @@ A small core and extensions in ordinary crates. A feature that serves one purpos
 | Level | A crate brings | Examples | Needs |
 | --- | --- | --- | --- |
 | 1. UI library | HTML and CSS | Buttons, cards, a theme | Components, and loading them from a crate |
-| 2. UI and Rust | Level 1, plus state types and functions | `cindra-rich` for markdown | Level 1, library types in the field table, `RichText` |
+| 2. UI and Rust | Level 1, plus state types and functions | `cindra-markdown` for markdown | Level 1, library types in the field table, `RichText` |
 | 3. Native element | Rust that draws and takes input | Code editor, map, chart | Level 1, and the `NativeElement` trait |
 
 ### Rules for every level
@@ -292,7 +292,7 @@ The library says where its components are in its own `Cargo.toml`:
 
 ```toml
 [package.metadata.cindra]
-prefix = "rich"
+prefix = "md"
 components = "ui/components"   # the default
 ```
 
@@ -301,13 +301,13 @@ The prefix is lowercase letters and digits. A crate with only state types writes
 The app adds the crate as a dependency, and each screen that uses it links it:
 
 ```html
-<link rel="components" href="cindra-rich">
+<link rel="components" href="cindra-markdown">
 ```
 
 - **Link:** only a screen links crates. The app's own components can then use them too. A library uses only its own components for now, not those of a further crate.
-- **Prefix:** every component of a library is used with its prefix, so `markdown.html` becomes `<rich-markdown></rich-markdown>`. The library's own files use the prefix as well. Two linked libraries with the same prefix are a compile error.
+- **Prefix:** every component of a library is used with its prefix, so `view.html` becomes `<md-view></md-view>`. The library's own files use the prefix as well. Two linked libraries with the same prefix are a compile error.
 - **Styles:** a library component links its own sheets. Their class names apply only inside that library, and the app's class names do not reach into it.
-- **Theming:** CSS variables are the exception and are shared. A library declares defaults that start with its prefix, such as `--rich-code-background`, and the app can override them in its own `:root`. A library variable without the prefix is a compile error.
+- **Theming:** CSS variables are the exception and are shared. A library declares defaults that start with its prefix, such as `--md-code-background`, and the app can override them in its own `:root`. A library variable without the prefix is a compile error.
 - **Finding the crate:** `ui!` and `cindra check` run `cargo metadata`, and `ui!` hands the result to dev mode. It takes about 0.4 s on Windows (2026-12-30), so Cargo is asked only when a screen links a crate or a field has a type that is not the app's, and once for all the screens of a crate. A crate linked while the app runs needs a rebuild.
 - **Examples:** a library with components can link itself, so its own examples work.
 - **Hot reload:** dev mode watches library files too, which matters when a library is a path dependency being worked on.
@@ -323,7 +323,7 @@ Props are checked after substitution. A component that reads `block.text` works 
 
 ### State types from a library
 
-`ui!` reads the field table from Rust source. A type that the app does not have is looked for in the source of the crates with `[package.metadata.cindra]` that it depends on, linked by the screen or not. `cindra_rich::Block` and an imported `Block` both work, next to a `Block` of the app's own if the path is written out. A renamed import does not work, nor does a type that the library itself takes from a further crate.
+`ui!` reads the field table from Rust source. A type that the app does not have is looked for in the source of the crates with `[package.metadata.cindra]` that it depends on, linked by the screen or not. `cindra_markdown::Block` and an imported `Block` both work, next to a `Block` of the app's own if the path is written out. A renamed import does not work, nor does a type that the library itself takes from a further crate.
 
 The `#[ui_actions]` block is always the app's. A library offers plain functions and methods for the app to call.
 
@@ -349,7 +349,7 @@ let text = RichText::new()
 
 It also serves highlighted code, search results and colored logs, with no markdown involved.
 
-### `cindra-rich`
+### `cindra-markdown`
 
 The first library, and the test of levels 1 and 2. It parses markdown into a flat list of blocks:
 
@@ -370,7 +370,7 @@ pub struct Block {
 pub fn markdown(source: &str) -> Vec<Block>;
 ```
 
-`ui/components/markdown.html`, shortened to code and plain paragraphs:
+`ui/components/view.html`, shortened to code and plain paragraphs:
 
 ```html
 <props blocks @copy></props>
@@ -394,7 +394,7 @@ pub fn markdown(source: &str) -> Vec<Block>;
 In the app:
 
 ```html
-<rich-markdown :blocks="message.blocks" @copy="copy_code($event)"></rich-markdown>
+<md-view :blocks="message.blocks" @copy="copy_code($event)"></md-view>
 ```
 
 Block ids must stay the same while a reply streams in, so finished blocks keep their nodes and only the last one is shaped again. The first version covers headings, paragraphs, lists, quotes and code blocks. Tables, links and colored code come later.
@@ -451,7 +451,7 @@ Each step is useful by itself and can be released alone.
 | 1. Components in a project (built) | The example in section 4 compiles, apart from its computed list, `placeholder` and `.debounce`, errors point at the component's file, and editing a component reloads it |
 | 2. Components from a crate (built) | A path dependency and a crates.io dependency both work in dev, release and `cindra check`; events and prefixes work |
 | 3. `RichText` (built) | A wrapped paragraph with every style draws correctly, and plain `String` text is no slower than before |
-| 4. `cindra-rich` | The chat example streams a long markdown reply, with the cost of each update measured |
+| 4. `cindra-markdown` | The chat example streams a long markdown reply, with the cost of each update measured |
 | 5. Native elements | The three elements above exist, and the trait has survived all of them |
 
 ### Open questions

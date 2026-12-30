@@ -1,6 +1,6 @@
 //! Finds and reads component files: `components/user-card.html` next to a screen is
-//! `<user-card>` in it, and `markdown.html` of a linked crate whose prefix is `rich`
-//! is `<rich-markdown>`. `emit` puts them in place of their tags.
+//! `<user-card>` in it, and `view.html` of a linked crate whose prefix is `md`
+//! is `<md-view>`. `emit` puts them in place of their tags.
 
 use std::collections::BTreeMap;
 use std::fs;
