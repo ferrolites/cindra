@@ -26,6 +26,7 @@ Cargo.toml        depends on `cindra`
 src/main.rs       the state, its actions, and main
 ui/index.html     the screen (a path in `ui!` is relative to the folder with Cargo.toml)
 ui/style.css      the colours and named looks
+ui/components/    parts used more than once; user-card.html is <user-card>
 ```
 
 ## The state
@@ -80,6 +81,35 @@ The rules that matter most:
   Do not repeat the same long class list on many elements.
 - Logic does not go in HTML. There are no ternaries, no `.length`, no arithmetic
   except `+`. Add a field or a method to the struct instead.
+
+## Components
+
+Markup used more than once goes in a file in `ui/components/`. The file name needs a
+`-`, and is the tag. `ui/components/user-card.html`:
+
+```html
+<ui-props name role="'Guest'" active="false"></ui-props>
+<div class="card" :class="{ 'border-blue-500': active }">
+  <span x-text="name"></span>
+  <span class="muted" x-text="role"></span>
+  <slot></slot>
+</div>
+```
+
+```html
+<user-card :name="user.name" :active="selected == user.id">
+  <button class="btn" @click="select(user.id)"><span>Select</span></button>
+</user-card>
+```
+
+- `:name="expr"` gives a value and `name="text"` gives text. A prop with no default is
+  required. A default is a literal, so text needs quotes inside: `role="'Guest'"`.
+- A component sees only its props, never the app's fields or actions. Give it a
+  button through `<slot>`, or put `@click` on its tag.
+- `class`, `:class`, `id` and events on the tag go to the component's root element.
+- An `id` inside a component works only if the component is used once.
+- For a second place to put things, use `<slot name="footer">` and `slot="footer"` on
+  the element that goes there.
 
 ## Drawing
 
@@ -268,6 +298,6 @@ that uses it, and `cindra check` finds them all.
 
 ## Not available yet
 
-Components and `<slot>`, computed methods, grid, borders on one side, text
-alignment, checkboxes, selects, images, media queries, scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
+Computed methods, grid, borders on one side, text
+alignment, selects, images, media queries, scrollbars, accessibility, `x-transition`, `.debounce`, and the built-in
 `toggle()` and `set()`. Tell the user when a request needs one of these.

@@ -69,3 +69,22 @@ fn check_says_where_a_screen_is_wrong() {
     assert!(error.contains("index.html:1:7"), "{error}");
     assert!(error.contains("no field `cuont`"), "{error}");
 }
+
+#[test]
+fn check_reads_components_and_says_which_file_is_wrong() {
+    let folder = project(
+        "check_components",
+        r#"<main><my-card :n="count"></my-card></main>"#,
+    );
+    let card = folder.join("ui/components/my-card.html");
+    fs::create_dir_all(card.parent().unwrap()).unwrap();
+    fs::write(&card, r#"<ui-props n></ui-props><p x-text="n"></p>"#).unwrap();
+    let output = cindra(&folder, &["check"]);
+    assert!(output.status.success(), "{output:?}");
+
+    fs::write(&card, r#"<ui-props n></ui-props><p x-text="m"></p>"#).unwrap();
+    let output = cindra(&folder, &["check"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("my-card.html:1:"), "{error}");
+}

@@ -35,6 +35,18 @@ x-stick="bottom"    on a scrolling element: stay at the end as items are added,
 Not supported: x-data, x-ref, x-init, x-effect, x-transition, modifiers such as
 .debounce or .stop, other keys, style="...", other attributes.
 
+COMPONENTS
+components/user-card.html, next to the screen, is <user-card></user-card> in it. The
+name needs a `-`. The file is one root element, with its props before it:
+<ui-props name role="'Guest'" active="false"></ui-props>
+A prop with a default (a literal; text in quotes) may be left out. On the tag,
+:name="expr" gives a value and name="text" gives text. Inside, only the props can be
+read, not the app's fields or actions.
+class, :class, id and events on the tag go to the root element; x-* do not.
+<slot></slot> holds what is inside the tag, <slot name="foot"> the elements with
+slot="foot", and what is in the <slot> itself shows if there is none.
+Not supported: a component inside itself, events a component declares.
+
 EXPRESSIONS
 Fields of the app (`name`, `user.name`, `users[i]`), loop variables, numbers,
 'text', true, false, `!`, `&&`, `||`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+` and

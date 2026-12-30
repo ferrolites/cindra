@@ -3,7 +3,11 @@
 //! Loosest first: `||`, `&&`, `== !=`, `< <= > >=`, `+`, `!`, then literals, paths
 //! and parentheses.
 
+use std::rc::Rc;
+
 use cindra_ir::{BinOp, Expr, ExprIdx, FieldIdx, FieldTable, Literal, LocalIdx, Root, Step, Type};
+
+use crate::component::closest;
 
 /// Most pieces one expression may have. It bounds how deep the parser and the
 /// runtime have to go.
@@ -15,6 +19,23 @@ pub(crate) struct Local {
     pub name: String,
     pub index: LocalIdx,
     pub ty: Type,
+}
+
+/// A prop inside its component. Its name stands for the expression it was given.
+#[derive(Clone, Debug)]
+pub(crate) struct Prop {
+    pub name: String,
+    pub expr: ExprIdx,
+    pub ty: Type,
+}
+
+/// What a name can mean where an expression is written.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Names {
+    pub locals: Vec<Local>,
+    /// In a component, its props. They are all it sees: the app's fields and
+    /// actions are for the screen, where this is `None`.
+    pub props: Option<Rc<Vec<Prop>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,7 +142,7 @@ fn same_kind(a: &Type, b: &Type) -> bool {
 /// Parses the expressions and calls of one attribute.
 pub(crate) struct Parser<'a> {
     table: &'a FieldTable,
-    locals: &'a [Local],
+    names: &'a Names,
     exprs: &'a mut Vec<Expr>,
     tokens: Vec<Token>,
     at: usize,
@@ -133,12 +154,12 @@ impl<'a> Parser<'a> {
     pub fn new(
         source: &str,
         table: &'a FieldTable,
-        locals: &'a [Local],
+        names: &'a Names,
         exprs: &'a mut Vec<Expr>,
     ) -> Result<Self, String> {
         Ok(Self {
             table,
-            locals,
+            names,
             exprs,
             tokens: tokens(source)?,
             at: 0,
@@ -173,6 +194,12 @@ impl<'a> Parser<'a> {
         };
         if !self.eat("(") {
             return Err(format!("write `{name}()` to call it"));
+        }
+        if self.names.props.is_some() {
+            return Err(format!(
+                "a component cannot see the app, so it cannot call `{name}`; put the event on \
+                 the component's tag, or pass the element in a <slot>"
+            ));
         }
         let table = self.table;
         let Some(action) = table.actions.iter().position(|a| a.name == name) else {
@@ -410,12 +437,44 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A path starting at a loop variable or a field of the app.
+    /// The prop called `name`.
+    fn prop(&self, name: &str, props: &'a [Prop]) -> Result<&'a Prop, String> {
+        if let Some(prop) = props.iter().find(|prop| prop.name == name) {
+            return Ok(prop);
+        }
+        let app = self.table.structs.first();
+        let hint = if let Some(other) = closest(name, props.iter().map(|prop| &prop.name)) {
+            format!("; did you mean `{other}`?")
+        } else if app.is_some_and(|app| app.fields.iter().any(|field| field.name == name)) {
+            "; a component cannot see the app's fields, so pass it as a prop".to_string()
+        } else {
+            String::new()
+        };
+        Err(format!("there is no prop `{name}`{hint}"))
+    }
+
+    /// A path starting at a loop variable, a prop or a field of the app.
     fn path(&mut self, name: &str) -> Parsed {
         let table = self.table;
-        let (root, mut ty) = match self.locals.iter().rev().find(|l| l.name == name) {
-            Some(local) => (Root::Local(local.index), local.ty.clone()),
-            None => {
+        let mut steps = Vec::new();
+        let local = self.names.locals.iter().rev().find(|l| l.name == name);
+        let (root, mut ty) = match (local, &self.names.props) {
+            (Some(local), _) => (Root::Local(local.index), local.ty.clone()),
+            (None, Some(props)) => {
+                let prop = self.prop(name, props)?;
+                // A path goes on from where the prop's own path ends. Anything else
+                // is a plain value, with nothing inside to reach.
+                let Expr::Path { root, steps: start } = &self.exprs[prop.expr.0 as usize] else {
+                    if self.eat(".") || self.eat("[") {
+                        let what = describe(&prop.ty);
+                        return Err(format!("`{name}` is {what}, with nothing inside it"));
+                    }
+                    return Ok((prop.expr, prop.ty.clone()));
+                };
+                steps.extend(start.iter().copied());
+                (*root, prop.ty.clone())
+            }
+            (None, None) => {
                 let app = table.structs.first();
                 let found = app.and_then(|app| {
                     let at = app.fields.iter().position(|f| f.name == name)?;
@@ -426,7 +485,6 @@ impl<'a> Parser<'a> {
             }
         };
 
-        let mut steps = Vec::new();
         loop {
             if self.eat(".") {
                 let Some(Token::Name(member)) = self.next() else {

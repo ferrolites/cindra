@@ -28,19 +28,22 @@ impl Element {
     }
 }
 
-/// A file of markup: its `<link>`s, then its one root element.
+/// A file of markup: its `<link>`s and, in a component, its `<ui-props>`, then its
+/// one root element.
 pub(crate) struct Document {
     pub links: Vec<Element>,
+    pub props: Option<Element>,
     pub root: Element,
 }
 
-/// The root element of `source`, and the `<link>`s before it.
+/// The root element of `source`, and what comes before it.
 pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
     let fail = |offset, message: String| Err(CompileError::at(source, offset, message));
     // Elements started and not yet ended, outermost first.
     let mut open: Vec<Element> = Vec::new();
     let mut root: Option<Element> = None;
     let mut links = Vec::new();
+    let mut props: Option<Element> = None;
 
     let emitter = DefaultEmitter::<usize>::new_with_span();
     for token in Tokenizer::new_with_emitter(source, emitter) {
@@ -79,6 +82,12 @@ pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
                     links.push(element);
                     continue;
                 }
+                if element.name == "ui-props"
+                    && (!open.is_empty() || root.is_some() || props.is_some())
+                {
+                    let message = "write <ui-props> once, before the root element";
+                    return fail(offset, message.into());
+                }
                 if open.is_empty() && root.is_some() {
                     return fail(
                         offset,
@@ -103,6 +112,13 @@ pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
             Token::EndTag(tag) => {
                 let name = String::from_utf8_lossy(&tag.name).into_owned();
                 match open.pop() {
+                    Some(element) if element.name == name && name == "ui-props" => {
+                        if !element.children.is_empty() || !element.text.trim().is_empty() {
+                            let message = "<ui-props> is empty; its attributes are the props";
+                            return fail(element.offset, message.into());
+                        }
+                        props = Some(element);
+                    }
                     Some(element) if element.name == name => {
                         place(element, &mut open, &mut root);
                     }
@@ -140,7 +156,7 @@ pub(crate) fn parse(source: &str) -> Result<Document, CompileError> {
         );
     }
     match root {
-        Some(root) => Ok(Document { links, root }),
+        Some(root) => Ok(Document { links, props, root }),
         None => fail(0, "there is no element in this file".into()),
     }
 }
