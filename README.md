@@ -158,6 +158,9 @@ cargo run -p cindra --example todo
 | `chart` | Drawing on a `<canvas>` |
 | `chat` | Replies streaming in from another thread |
 
+Markdown is in a crate of its own, [cindra-markdown](cindra-markdown/), which works
+while the text is still streaming in.
+
 ## With an AI agent
 
 If you want to use AI to build apps, we got a skill for you!

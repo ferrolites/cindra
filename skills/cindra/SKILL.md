@@ -94,7 +94,8 @@ self.hint = RichText::new().push("Press ").code("Enter").push(" to ").bold("send
 self.log.add("failed", SpanStyle::new().bold().color(Color::hex(0xef4444)));   // in place
 ```
 
-- Also: `italic`, `strike`, `colored(text, color)` and `styled(text, style)`.
+- Also: `italic`, `strike`, `colored(text, color)` and `styled(text, style)`. `SpanStyle`
+  has `mono` too, for letters of one width with no background.
 - Size, base colour and base weight come from the element's classes.
 - Markup can only show it: no `+`, `==` or `x-model`. There are no links in it yet.
 
@@ -138,6 +139,10 @@ start with its prefix, and its types can be fields of the app:
 <link rel="components" href="cindra-notes">
 <main><note-list :items="notes" @pick="open($event)"></note-list></main>
 ```
+
+For markdown, such as the reply of a language model, use `cindra-markdown`: a field
+`reply: Markdown`, `self.reply.push_str(&piece)` as it arrives, and
+`<md-view :text="reply"></md-view>` in the screen.
 
 To write such a library, put components in `ui/components/`, name them without the
 prefix (`list.html`), use the prefix in tags (`<note-list>`) and in `:root` variables

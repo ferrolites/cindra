@@ -17,7 +17,8 @@ No dates, and the order can change.
 - Computed methods
 - [x] Components from crates
 - [x] Text with more than one style
-- Markdown, in a crate
+- [x] Markdown, in a crate
+- A clipboard for apps, and links in text
 - Native elements from crates ([section 12 of the spec](TechSpecs.md))
 - Themes that change while the app runs
 - [x] Updating the screen from background work
