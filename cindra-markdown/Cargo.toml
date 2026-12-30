@@ -1,0 +1,22 @@
+[package]
+name = "cindra-markdown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Markdown for Cindra apps, including text that is still streaming in"
+readme = "README.md"
+
+[package.metadata.cindra]
+prefix = "md"
+
+[dependencies]
+cindra = { workspace = true }
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+# Puts code on the clipboard in the example.
+arboard = { version = "3", default-features = false }

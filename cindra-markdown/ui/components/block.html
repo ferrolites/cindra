@@ -1,0 +1,24 @@
+<link rel="stylesheet" href="markdown.css">
+<props block copyable="false" @copy></props>
+<div class="row" :class="{ 'first': block.id == 0, 'tight': block.tight, 'second': block.depth == 2, 'third': block.depth == 3, 'deeper': block.depth > 3 }">
+  <template x-if="block.quote > 0"><div class="bar"></div></template>
+  <template x-if="block.depth > 0"><span class="marker" x-text="block.marker"></span></template>
+  <template x-if="block.is_rule"><div class="rule"></div></template>
+  <template x-if="block.is_code">
+    <div class="code">
+      <template x-if="copyable || block.language != ''">
+        <div class="head">
+          <span class="language" x-text="block.language"></span>
+          <template x-if="copyable">
+            <button class="copy" @click="copy(block.code)"><span>Copy</span></button>
+          </template>
+        </div>
+      </template>
+      <p x-text="block.text"></p>
+    </div>
+  </template>
+  <template x-if="!block.is_code && !block.is_rule">
+    <p class="grow" x-text="block.text"
+       :class="{ 'one': block.heading == 1, 'two': block.heading == 2, 'three': block.heading == 3, 'small': block.heading > 3 }"></p>
+  </template>
+</div>

@@ -1,0 +1,7 @@
+<link rel="stylesheet" href="markdown.css">
+<props text copyable="false" @copy></props>
+<div class="view">
+  <template x-for="block in text.blocks" :key="block.id">
+    <md-block :block="block" :copyable="copyable" @copy="copy($event)"></md-block>
+  </template>
+</div>

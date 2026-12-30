@@ -1,0 +1,31 @@
+:root {
+  --md-code: #18181b;
+  --md-line: #3f3f46;
+  --md-muted: #a1a1aa;
+  --md-button: #27272a;
+}
+
+.view { @apply flex flex-col; }
+.row { @apply flex gap-2 mt-3; }
+.first { margin-top: 0px; }
+.tight { margin-top: 4px; }
+
+/* Lists in lists. The first level is not moved in. */
+.second { padding-left: 24px; }
+.third { padding-left: 48px; }
+.deeper { padding-left: 72px; }
+.marker { @apply shrink-0; min-width: 16px; }
+
+.bar { @apply w-1 shrink-0 rounded; background: var(--md-line); }
+.rule { @apply grow my-2; height: 1px; background: var(--md-line); }
+
+.one { @apply text-2xl font-bold; }
+.two { @apply text-xl font-bold; }
+.three { @apply text-lg font-bold; }
+.small { @apply font-bold; }
+
+.code { @apply flex flex-col gap-2 grow p-3 rounded-lg border text-sm; background: var(--md-code); border-color: var(--md-line); }
+.head { @apply flex justify-between items-center; }
+.language { @apply text-xs; color: var(--md-muted); }
+.copy { @apply px-2 py-1 rounded text-xs; background: var(--md-button); }
+.copy:hover { background: var(--md-line); }

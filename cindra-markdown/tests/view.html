@@ -1,0 +1,5 @@
+<link rel="stylesheet" href="view.css">
+<link rel="components" href="cindra-markdown">
+<main class="flex flex-col p-4">
+  <md-view id="view" :text="reply" :copyable="copyable" @copy="copy($event)"></md-view>
+</main>
